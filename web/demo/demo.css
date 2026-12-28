@@ -1,0 +1,40 @@
+body.browser-demo {
+  --demo-footer: calc(36px + env(safe-area-inset-bottom));
+}
+
+.browser-demo #stage { bottom: var(--demo-footer); }
+.browser-demo .drawer { bottom: calc(var(--demo-footer) + var(--gap)); }
+@media (max-width: 639px) {
+  .browser-demo #details, .browser-demo #server { margin-bottom: var(--demo-footer); }
+}
+
+#demo-note {
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--demo-footer);
+  padding-bottom: env(safe-area-inset-bottom);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--s);
+}
+
+#demo-note a { color: var(--accent); }
+
+#demo-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 12px 18px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  text-align: center;
+  pointer-events: none;
+}
+
+.no-webgl #demo-loading { display: none; }

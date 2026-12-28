@@ -1,4 +1,5 @@
 // The reader over the office (docs/extras.md 14): one document, read-only.
+import { demoFetch } from './connection.ts';
 import type { OfficeDocument } from '../src/shared/protocol.ts';
 import { relativeTime } from './format.ts';
 import { parseMarkdown, toDom } from './markdown.ts';
@@ -43,7 +44,7 @@ export function setupReader(read: (project: string, document: OfficeDocument) =>
     note('Loading…');
     try {
       // A PDF goes into the browser's own viewer; asking for the head first tells why it cannot.
-      const response = await fetch(url, { method: document_.kind === 'pdf' ? 'HEAD' : 'GET' });
+      const response = await (import.meta.env.DEMO ? demoFetch! : fetch)(url, { method: document_.kind === 'pdf' ? 'HEAD' : 'GET' });
       if (token !== asked) return;
       if (!response.ok) {
         note(response.status === 413 ? 'This file is too large to show here.' : 'This document is not there any more.');

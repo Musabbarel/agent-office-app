@@ -11,7 +11,7 @@ import { effectiveState, isForgotten } from '../shared/stale.ts';
 /** What the hooks call an agent when nobody named it. */
 const DEFAULT_NAMES = new Set(['Claude', 'Codex', 'Antigravity', 'Gemini', 'Subagent']);
 /** Ids our hooks generate: their names are tool or agent-type names, never chosen ones. */
-const HOOKED = /^(claude|codex|antigravity|gemini)-[0-9a-f]{12}(-sub-[0-9a-f]{8})?$/;
+const HOOKED = /^(claude|codex|antigravity|gemini|opencode|cursor)-[0-9a-f]{12}(-sub-[0-9a-f]{8})?$/;
 const REMEMBERED = 500;
 
 type Person = AgentStatus & { worked_at: string };

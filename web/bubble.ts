@@ -1,4 +1,5 @@
 // An RPG-style speech bubble in the HTML overlay, independent of the scene behind it.
+import { reducedMotion } from './motion.ts';
 import { icon } from './labels.ts';
 import { speak, speaks, unlockVoice } from './voice.ts';
 
@@ -10,7 +11,6 @@ export interface Anchors {
 const LETTER_MS = 28;
 const PAUSE_MS: Record<string, number> = { ',': 140, ';': 140, ':': 140, '.': 260, '!': 260, '?': 260, '…': 260 };
 const MUTE_KEY = 'agent-office.muted';
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function remembered(): boolean {
   try {
@@ -104,7 +104,7 @@ export function createBubble(stage: HTMLElement, anchors: Anchors) {
 
   const line = (): void => {
     clearTimeout(timer);
-    shown = reducedMotion.matches ? lines[index]!.length : 0;
+    shown = reducedMotion() ? lines[index]!.length : 0;
     step.textContent = `${index + 1}/${lines.length}`;
     live.textContent = lines[index]!;
     draw();

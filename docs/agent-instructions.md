@@ -31,7 +31,7 @@ If you create `.agent-office`, also create `.agent-office/.gitignore` containing
 
 {"id":"codex-lead-7f3a","name":"Codex","provider":"openai","tool":"codex","model":"<your model id>","role":"lead","parent_id":null,"team_id":null,"state":"thinking","activity":"Planning the login page","project":"my-app","updated_at":"2026-12-27T19:00:00Z"}
 
-- provider: anthropic | openai | google. tool: claude-code | codex | gemini-cli | antigravity | other.
+- provider: anthropic | openai | google | opencode | cursor. tool: claude-code | codex | gemini-cli | antigravity | opencode | cursor | other.
 - name: your tool's name (`Claude`, `Codex`, `Gemini`, `Antigravity`) and the office gives you a personal name; any
   other name is shown as you wrote it.
 - role: lead | subagent. A subagent sets parent_id to its parent's id.

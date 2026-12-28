@@ -1,8 +1,8 @@
 // Config and project discovery. Hooks import this module, so keep it light: no server imports.
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_PORT, type ProjectInfo } from '../shared/protocol.ts';
 
 // Unknown keys are kept so they survive a rewrite.
@@ -10,6 +10,8 @@ export interface Config {
   port: number;
   roots: string[];
   projects: { path: string; name?: string; [key: string]: unknown }[];
+  openWithT3: boolean;
+  checkUpdates: boolean;
   [key: string]: unknown;
 }
 
@@ -72,7 +74,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 /** Checked by hand: hooks load this on every tool call, and zod is too slow to start. */
 function parseConfig(value: unknown): Config {
   if (!isObject(value)) throw new Error('Expected a JSON object');
-  const { port = DEFAULT_PORT, roots = [], projects = [] } = value;
+  const { port = DEFAULT_PORT, roots = [], projects = [], openWithT3 = true, checkUpdates = true } = value;
   if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
     throw new Error('"port" must be an integer from 1 to 65535');
   }
@@ -81,7 +83,9 @@ function parseConfig(value: unknown): Config {
   if (!Array.isArray(projects) || !projects.every(valid)) {
     throw new Error('"projects" must be a list of { "path": string, "name"?: string }');
   }
-  return { ...value, port: port as number, roots, projects: projects as Config['projects'] };
+  if (typeof openWithT3 !== 'boolean') throw new Error('"openWithT3" must be true or false');
+  if (typeof checkUpdates !== 'boolean') throw new Error('"checkUpdates" must be true or false');
+  return { ...value, port: port as number, roots, projects: projects as Config['projects'], openWithT3, checkUpdates };
 }
 
 /** A missing file means defaults. An invalid file throws and is left untouched. */
@@ -101,7 +105,9 @@ export function loadConfig(): Config {
   }
 }
 
-export function saveConfig(config: Config): void {
+export function saveConfig(
+  config: Omit<Config, 'openWithT3' | 'checkUpdates'> & { openWithT3?: boolean; checkUpdates?: boolean },
+): void {
   privateDir(configDir());
   const file = join(configDir(), 'config.json');
   const temp = `${file}.${process.pid}.tmp`;
@@ -131,13 +137,38 @@ export function listProjects(config: Config = loadConfig()): ProjectInfo[] {
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-/** The registered project containing `cwd` (longest match). Throws if the config file is invalid. */
+/** The main checkout of the git worktree that contains `folder`, once git's own record points back to it. */
+function mainCheckout(folder: string): string | undefined {
+  for (let at = folder; ; at = dirname(at)) {
+    const link = join(at, '.git');
+    if (existsSync(link)) {
+      try {
+        const gitdir = resolve(at, /^gitdir: (.+)$/m.exec(readRegular(link, 4096))![1]!);
+        if (basename(dirname(gitdir)) !== 'worktrees') return undefined;
+        const back = readRegular(join(gitdir, 'gitdir'), 4096).trim();
+        return realPath(resolve(gitdir, back)) === realPath(link) ? dirname(resolve(gitdir, '..', '..')) : undefined;
+      } catch {
+        // An ordinary repository has a folder here.
+        return undefined;
+      }
+    }
+    if (dirname(at) === at) return undefined;
+  }
+}
+
+/**
+ * The registered project containing `cwd` (longest match), else the one its git worktree belongs to.
+ * Throws if the config file is invalid.
+ */
 export function findProject(cwd: string): ProjectInfo | undefined {
+  const projects = listProjects().sort((a, b) => b.path.length - a.path.length);
+  const containing = (target: string): ProjectInfo | undefined => projects.find(({ path }) => {
+    const rest = relative(path, target);
+    return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
+  });
   const target = realPath(cwd);
-  return listProjects()
-    .filter(({ path }) => {
-      const rest = relative(path, target);
-      return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
-    })
-    .sort((a, b) => b.path.length - a.path.length)[0];
+  const found = containing(target);
+  if (found) return found;
+  const main = mainCheckout(target);
+  return main ? containing(realPath(main)) : undefined;
 }

@@ -2,13 +2,11 @@
 // so everything here is optional: any surprise means "nothing known", never an error.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { t3Data } from './t3-app.ts';
 
-const DATABASE = join(homedir(), '.t3', 'userdata', 'statev2.sqlite');
 const MAX_TITLE = 120;
 
-export async function threadTitles(ids: Iterable<string>, file: string = DATABASE): Promise<Map<string, string>> {
+export async function threadTitles(ids: Iterable<string>, file: string = t3Data('statev2.sqlite')): Promise<Map<string, string>> {
   const titles = new Map<string, string>();
   const wanted = [...new Set(ids)];
   if (!wanted.length || !existsSync(file)) return titles;
@@ -38,13 +36,13 @@ export interface SessionLink {
 }
 
 /** Id prefixes of the hooks (src/hooks/map.ts) by T3 Code driver. */
-const PREFIX: Record<string, string> = { claudeAgent: 'claude', codex: 'codex', antigravity: 'antigravity' };
+const PREFIX: Record<string, string> = { claudeAgent: 'claude', codex: 'codex', antigravity: 'antigravity', opencode: 'opencode' };
 
 /**
  * Agent id to thread, for sessions active since `since`. Needed because T3 Code runs all Codex sessions
  * in one shared process, whose hooks cannot see which thread they belong to.
  */
-export async function sessionLinks(since: Date, file: string = DATABASE): Promise<Map<string, SessionLink>> {
+export async function sessionLinks(since: Date, file: string = t3Data('statev2.sqlite')): Promise<Map<string, SessionLink>> {
   const links = new Map<string, SessionLink>();
   if (!existsSync(file)) return links;
   try {

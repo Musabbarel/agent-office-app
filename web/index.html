@@ -81,6 +81,19 @@
           <button type="button" id="log-more" class="surface" hidden>Older entries</button>
         </div>
       </section>
+      <section id="update-notice" aria-label="Update available" hidden>
+        <div class="update-head">
+          <p id="update-text"></p>
+          <a id="update-link" href="https://github.com/Musabbarel/agent-office-app/releases/latest" target="_blank" rel="noopener noreferrer">Release</a>
+          <button type="button" id="update-dismiss" class="icon" aria-label="Dismiss update notice" title="Dismiss">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="update-cmd">
+          <code>agent-office update</code>
+          <button type="button" id="update-copy" class="surface" aria-label="Copy update command">Copy</button>
+        </div>
+      </section>
     </div>
   </aside>
 
@@ -206,6 +219,30 @@
     <div class="toggle">
       <label><input type="checkbox" name="critters" aria-describedby="help-critters"> Cats and mascots</label>
       <p id="help-critters">Office cats and little mascots that roam around; they keep the picture moving.</p>
+    </div>
+    <fieldset aria-describedby="help-animations">
+      <legend>Animations</legend>
+      <div class="choices">
+        <label><input type="radio" name="animations" value="system"><span>Follow the system</span></label>
+        <label><input type="radio" name="animations" value="always"><span>Always on</span></label>
+      </div>
+      <p id="help-animations">Follow the system holds agents still when your system asks for reduced motion.</p>
+    </fieldset>
+    <div class="toggle">
+      <label><input type="checkbox" name="notify" aria-describedby="help-notify"> Notify me</label>
+      <p id="help-notify">A desktop notification when an agent waits for you or fails.</p>
+    </div>
+    <div class="toggle">
+      <label><input type="checkbox" name="sound" aria-describedby="help-sound"> Sound</label>
+      <p id="help-sound">A short chime at the same moments.</p>
+    </div>
+    <div class="toggle">
+      <label><input type="checkbox" name="openWithT3" aria-describedby="help-t3"> Open together with T3 Code</label>
+      <p id="help-t3">Open the office automatically when T3 Code starts (stored on the server).</p>
+    </div>
+    <div class="toggle">
+      <label><input type="checkbox" name="checkUpdates" aria-describedby="help-updates"> Tell me about new versions</label>
+      <p id="help-updates">Asks GitHub once a day for the newest version number; sends nothing about you.</p>
     </div>
     <button type="button" id="settings-reset" class="surface">Reset to defaults</button>
   </div>

@@ -69,6 +69,10 @@ export interface Snapshot {
   documents?: Record<string, OfficeDocument[]>;
   /** File names present under assets/logos and assets/models, served at /assets/... */
   assets: { logos: string[]; models: string[] };
+  /** Running server version from package.json. */
+  version?: string;
+  /** Newer release version when update checks are enabled and one was found. */
+  update?: string;
 }
 
 /**

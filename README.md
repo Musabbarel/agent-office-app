@@ -14,6 +14,8 @@ English · [Türkçe](README.tr.md)
 
 <img src="docs/images/office-live.webp" alt="Agents at their desks at night: each one shows its name, its model and its task. One of them is on fire because it has been working for too long." width="960">
 
+<a href="https://musabbarel.github.io/agent-office-app/">Try it in your browser</a>
+
 </div>
 
 Claude, Codex and Antigravity work in terminals and chat windows. Once you run a few at the same time, it gets hard to see who is doing what. Agent Office gives each of them a body, a desk and a name tag, so one look is enough.
@@ -31,7 +33,7 @@ The office opens at `http://localhost:4747`. Then:
 1. **Restart your AI tools**, so that they start reporting to the office.
 2. **Codex only:** type `/hooks` and trust the new hooks.
 
-You need Node.js 22.1 or newer; on Arch and CachyOS it is installed for you. To remove everything again, run the same command with `| sh -s -- --uninstall` at the end.
+You need Node.js 22.1 or newer; on Arch and CachyOS it is installed for you. To update later, run `agent-office update`. To remove everything again, run the same command with `| sh -s -- --uninstall` at the end.
 
 Windows and macOS are being worked on.
 
@@ -61,6 +63,7 @@ Ten floor plans, ten furniture styles, and streets, gardens or water outside. Th
 - **Day report:** double-click the lead agent and it tells you what happened since you last asked.
 - **Cats** that stay close to the agents, and mascots that do not behave.
 - **Your choice of quality:** lower the graphics, or turn off glow, shadows and animals in the settings.
+- **Tells you when you are needed:** optional desktop notification and chime when an agent waits for you or fails.
 
 <img src="docs/images/panel.jpg" alt="The office with the agents and tasks panel open" width="100%">
 
@@ -72,12 +75,14 @@ Ten floor plans, ten furniture styles, and streets, gardens or water outside. Th
 | Codex | Works |
 | Antigravity | Works, shows a little less |
 | Gemini CLI | Supported, not tested much yet |
+| OpenCode (2.x) | Works, tested with 2.6.7 on Linux |
+| Cursor | Supported from its documentation, not tested in a real session; shows less and cannot show that it waits for you |
 | [T3 Code](https://github.com/pingdotgg/t3code) | Works, with the titles of your threads |
 | Anything else | [Works if it can write a small JSON file](docs/agent-instructions.md) |
 
 ## Private by design
 
-Agent Office runs only on your computer. It has no account, no telemetry and sends nothing to the internet. It never stores your prompts, commands or code, only short notes such as "Editing cart.tsx".
+Agent Office runs on your computer. It has no account, no telemetry, and never stores your prompts, commands or code (only short notes such as "Editing cart.tsx"). Packaged builds ask GitHub once a day for the latest version number, sending nothing about you; you can turn this off in Settings (`checkUpdates` in `config.json`).
 
 ## Learn more
 
@@ -91,4 +96,4 @@ If you like it, a ⭐ helps others find it.
 
 Copyright (C) 2026 Musabbarel. [GNU AGPL, version 3 or later](LICENSE): use, change and share it freely, but whoever distributes a changed version, or offers one over a network, must publish its source under the same licence. There is no warranty.
 
-The Claude, OpenAI and Gemini logos are trademarks of their owners and not covered by this licence ([sources](assets/logos/README.md)). Agent Office is not affiliated with or endorsed by them. Bundled libraries keep their own licences, listed in `THIRD-PARTY-NOTICES.md` of each release.
+The Claude, OpenAI, Gemini, OpenCode and Cursor logos are trademarks of their owners and not covered by this licence ([sources](assets/logos/README.md)). Agent Office is not affiliated with or endorsed by them. Bundled libraries keep their own licences, listed in `THIRD-PARTY-NOTICES.md` of each release.

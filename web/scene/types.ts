@@ -14,7 +14,7 @@ export interface SceneEffects {
   particles?: boolean;
 }
 
-export type AgentProvider = 'anthropic' | 'openai' | 'google';
+export type AgentProvider = 'anthropic' | 'openai' | 'google' | 'opencode' | 'cursor';
 export type AgentVisualStatus = 'working' | 'waiting' | 'error' | 'idle' | 'home';
 
 export interface ColorSlots {

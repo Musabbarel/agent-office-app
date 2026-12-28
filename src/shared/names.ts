@@ -8,6 +8,8 @@ const POOLS: Record<string, readonly string[]> = {
   anthropic: ['Sam', 'Aylin', 'Felix', 'Derya', 'Theo', 'Seda', 'Jonas', 'Melis'],
   openai: ['Yaman', 'Vera', 'Kaan', 'Astrid', 'Toprak', 'Olga', 'Baran', 'Stella', 'Umut', 'Freya', 'Koray', 'Nova'],
   google: ['Gökçe', 'Milo', 'Yıldız', 'Enzo', 'Mavi', 'Juno', 'Poyraz', 'Lina', 'Doruk', 'Zoe', 'Ozan', 'Alba'],
+  opencode: ['Ekin', 'Robin', 'Sarp', 'Pia', 'Cem', 'Ines', 'Yağmur', 'Otto', 'Asya', 'Remy'],
+  cursor: ['Irmak', 'Noel', 'Kuzey', 'Vida', 'Alp', 'Sasha', 'Duru', 'Kai', 'Lal', 'Matteo'],
 };
 
 const poolOf = ({ provider, model }: Pick<AgentStatus, 'provider' | 'model'>): readonly string[] =>

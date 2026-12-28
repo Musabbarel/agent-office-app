@@ -1,4 +1,5 @@
 // Gathers what the lead needs for its day report. "Last heard" is remembered per browser.
+import { demoFetch } from './connection.ts';
 import type { HistoryRecord, Trophy } from '../src/shared/extras.ts';
 import { dayReport } from '../src/shared/report.ts';
 import type { Visible } from './visible.ts';
@@ -20,7 +21,7 @@ export async function fetchReport(
   try {
     // Reaches back a bit further, to know what was already running.
     const from = new Date(since - 30 * 60_000).toISOString();
-    const response = await fetch(`/api/history/${encodeURIComponent(project)}?since=${encodeURIComponent(from)}`);
+    const response = await (import.meta.env.DEMO ? demoFetch! : fetch)(`/api/history/${encodeURIComponent(project)}?since=${encodeURIComponent(from)}`);
     if (!response.ok) throw new Error(String(response.status));
     history = await response.json();
   } catch {

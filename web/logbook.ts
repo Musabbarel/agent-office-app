@@ -1,4 +1,5 @@
 // The logbook timeline in the lower part of the left drawer. File text is untrusted: nodes and textContent only.
+import { demoFetch } from './connection.ts';
 import type { LogEntry, LogPage } from '../src/shared/logbook.ts';
 import { providerOfName } from '../src/shared/logbook.ts';
 import { logo } from './labels.ts';
@@ -169,7 +170,7 @@ async function load(older = false): Promise<void> {
   // A changed file keeps as much in view as was loaded.
   query.set('limit', String(older ? PAGE : Math.min(200, Math.max(PAGE, page.entries.length))));
   try {
-    const response = await fetch(`/api/logbook/${encodeURIComponent(project)}?${query}`);
+    const response = await (import.meta.env.DEMO ? demoFetch! : fetch)(`/api/logbook/${encodeURIComponent(project)}?${query}`);
     if (!response.ok) throw new Error(String(response.status));
     const next = (await response.json()) as LogPage;
     if (wanted !== asked) return;

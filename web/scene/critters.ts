@@ -252,7 +252,7 @@ export class CritterLayer {
   }
 
   /** Loads the cat; the mascots need no file. */
-  async init(baseUrl = '/assets/models'): Promise<void> {
+  async init(baseUrl = `${import.meta.env.BASE_URL}assets/models`): Promise<void> {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     await MeshoptDecoder.ready;

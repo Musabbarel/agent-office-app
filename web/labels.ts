@@ -3,7 +3,7 @@ import type { Provider } from '../src/shared/schema.ts';
 import { STATES, type AgentState } from '../src/shared/states.ts';
 import { modelName } from './format.ts';
 
-const LETTER: Record<Provider, string> = { anthropic: 'A', openai: 'O', google: 'G' };
+const LETTER: Record<Provider, string> = { anthropic: 'A', openai: 'O', google: 'G', opencode: 'C', cursor: 'U' };
 
 /** The user's own logo file if present, otherwise a lettered badge. */
 export function logo(provider: Provider, files: readonly string[]): HTMLElement {
@@ -18,7 +18,7 @@ export function logo(provider: Provider, files: readonly string[]): HTMLElement 
   const img = document.createElement('img');
   img.className = `logo ${provider}`;
   img.alt = provider;
-  img.src = `/assets/logos/${file}`;
+  img.src = `${import.meta.env.BASE_URL}assets/logos/${file}`;
   img.onerror = () => img.replaceWith(badge());
   return img;
 }

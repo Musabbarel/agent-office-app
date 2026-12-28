@@ -149,8 +149,8 @@ Check: shrink a screenshot to a quarter of its size. I should still find every a
 {
   "id": "sonnet-ui-02",
   "name": "UI",
-  "provider": "anthropic | openai | google",
-  "tool": "claude-code | codex | gemini-cli | antigravity | other",
+  "provider": "anthropic | openai | google | opencode | cursor",
+  "tool": "claude-code | codex | gemini-cli | antigravity | opencode | cursor | other",
   "model": "model id as reported by the tool",
   "role": "lead | subagent",
   "parent_id": "lead-01",

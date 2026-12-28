@@ -11,8 +11,10 @@ import { REPO_DIR, startServer, WEB_DIR } from '../server/server.ts';
 import { askHealth, legacyServer, trustedServer } from '../server/trust.ts';
 import { demo } from './demo.ts';
 import { deinit, init } from './init.ts';
+import { openBrowser } from './browser.ts';
 import { serviceInUse, systemctl } from './service.ts';
 import { launchesT3App, shell } from './shell.ts';
+import { update } from './update.ts';
 
 const HELP = `Usage: agent-office <command>
 
@@ -21,6 +23,7 @@ const HELP = `Usage: agent-office <command>
   start [--port n]               Run the server in the foreground
   open [--port n] [--no-browser] Start the server in the background if needed and open the office
   stop [--port n]                Stop the server
+  update [--check]               Update Agent Office to the latest release
   add <path> [--name n]          Add a project folder
   remove <path>                  Remove a project folder
   add-root <path>                Add a folder whose subfolders are all projects
@@ -28,7 +31,7 @@ const HELP = `Usage: agent-office <command>
   list                           Show the configuration and projects
   demo [--port n]                Run a simulated office
   shell install|uninstall        Make typing \`t3\` also open the office
-  setup [tool ...]               Add status hooks to claude-code, codex, antigravity, gemini-cli
+  setup [tool ...]               Add status hooks to claude-code, codex, antigravity, gemini-cli, opencode, cursor
   uninstall [tool ...]           Remove those hooks
   help                           Show this help
   --version                      Print the version`;
@@ -38,6 +41,7 @@ interface Flags {
   name?: string;
   'no-browser'?: boolean;
   'dry-run'?: boolean;
+  check?: boolean;
   purge?: boolean;
 }
 
@@ -92,22 +96,10 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 const portTaken = (port: number): string =>
   `Port ${port} is used by another program. Choose another one with --port or in ${join(configDir(), 'config.json')}`;
 
-function openBrowser(url: string): void {
-  const [command, ...args] =
-    process.platform === 'darwin'
-      ? ['open', url]
-      : process.platform === 'win32'
-        ? ['rundll32', 'url.dll,FileProtocolHandler', url]
-        : ['xdg-open', url];
-  spawn(command!, args, { detached: true, stdio: 'ignore' })
-    .on('error', () => console.log(`Could not open a browser. Visit ${url}`))
-    .unref();
-}
-
 async function start(_args: string[], flags: Flags): Promise<void> {
   const port = portFrom(flags);
   if (!webBuilt()) fail(`The web app is not built. Run "npm run build" in ${REPO_DIR}`);
-  const server = await startServer({ port }).catch(async (error: NodeJS.ErrnoException) => {
+  const server = await startServer({ port, openBrowser }).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== 'EADDRINUSE') throw error;
     return fail((await running(port)) ? `Agent Office is already running on port ${port}.` : portTaken(port));
   });
@@ -240,6 +232,8 @@ const COMMANDS: Record<string, (args: string[], flags: Flags) => unknown> = {
   start,
   open,
   stop,
+  // An open page reloads itself, so the installer opens no second one.
+  update: (_args, flags) => update({ check: !!flags.check, noBrowser: true }),
   add,
   remove,
   'add-root': addRoot,
@@ -271,6 +265,7 @@ async function run(argv: string[]): Promise<void> {
       name: { type: 'string' },
       'no-browser': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
+      check: { type: 'boolean' },
       // Used when the package is removed: also removes hooks and the t3 wrapper set up by hand.
       purge: { type: 'boolean' },
       version: { type: 'boolean', short: 'v' },

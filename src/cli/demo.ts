@@ -10,7 +10,7 @@ import type { AgentStatus, Provider } from '../shared/schema.ts';
 import { DONE_SHOW_MS, FINISHED_HOME_AFTER_MS, HOME_AFTER_MS, LOBBY_AFTER_MS } from '../shared/stale.ts';
 import { WRITABLE_STATES, type WritableState } from '../shared/states.ts';
 
-const KINDS: Record<Provider, { tool: AgentStatus['tool']; model: string }> = {
+const KINDS: Record<'anthropic' | 'openai' | 'google', { tool: AgentStatus['tool']; model: string }> = {
   anthropic: { tool: 'claude-code', model: 'claude-opus-5-6' },
   openai: { tool: 'codex', model: 'gpt-6.3-sol' },
   google: { tool: 'gemini-cli', model: 'gemini-neon' },
@@ -179,7 +179,7 @@ export async function demo(port?: number): Promise<void> {
       name: NAMED.has(id) ? 'Claude' : name,
       provider,
       ...(TITLES[id] && { thread_id: id }),
-      ...KINDS[provider],
+      ...KINDS[provider as keyof typeof KINDS],
       role: parent ? 'subagent' : 'lead',
       parent_id: parent,
       team_id: team,

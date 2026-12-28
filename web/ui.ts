@@ -207,7 +207,7 @@ export function renderList(agents: Visible[], logos: string[], selected: string 
 }
 
 const TOOLS: Record<SnapshotAgent['tool'], string> = {
-  'claude-code': 'Claude Code', codex: 'Codex', 'gemini-cli': 'Gemini CLI', antigravity: 'Antigravity', other: '',
+  'claude-code': 'Claude Code', codex: 'Codex', 'gemini-cli': 'Gemini CLI', antigravity: 'Antigravity', opencode: 'OpenCode', cursor: 'Cursor', other: '',
 };
 
 function duration(ms: number): string {
@@ -290,10 +290,11 @@ export function renderServer(server: LocalServer | undefined, agents: Visible[])
   const card = byId('server');
   setHidden(card, !server);
   if (!server) return;
-  const address = `http://localhost:${server.port}`;
+  const address = import.meta.env.DEMO ? 'Simulated server' : `http://localhost:${server.port}`;
   setText(card.querySelector('h2')!, server.name);
   setText(byId('server-address'), address);
-  setAttr(byId('server-open'), 'href', address);
+  if (import.meta.env.DEMO) byId('server-open').hidden = true;
+  else setAttr(byId('server-open'), 'href', address);
   const since = new Date(server.started_at);
   const fields: Record<string, string> = {
     port: String(server.port),

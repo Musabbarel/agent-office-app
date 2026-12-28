@@ -12,6 +12,7 @@ import { fillLabel, fillRackLabel, type Label, placeLabels, titleOf } from './la
 import { deskSpot, sceneOf, shelfOn } from './office-scene.ts';
 import { pieceOf } from '../src/office/catalog.ts';
 import { type Trophy, TROPHIES, type TaskBoard } from '../src/shared/extras.ts';
+import { onMotionChange, reducedMotion } from './motion.ts';
 import { type Burning, LABEL_LIFT } from './scene/flames.ts';
 import { type BookProp, type LogbookProp, OfficeScene, type RackProp, type ScreenProp, SEAT_HEIGHT } from './scene/index.ts';
 import type { SceneAgentInput } from './scene/types.ts';
@@ -45,7 +46,6 @@ interface Look {
   phase: number;
 }
 
-const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const FLAME_SIZE = { 1: 'small', 2: 'big' } as const;
 
 /** What stands in the office besides the agents. */
@@ -76,7 +76,7 @@ export class Office {
   private canvas: HTMLElement;
   private labels: HTMLElement;
   private actors = new Map<string, Actor>();
-  private choreography = new Choreography({ seed: 1, reducedMotion: motion.matches });
+  private choreography = new Choreography({ seed: 1, reducedMotion: reducedMotion() });
   private looks = new Map<string, Look>();
   /** Time of the last poses, in seconds; what moved then needs another frame. */
   private posed = 0;
@@ -135,9 +135,9 @@ export class Office {
       this.scene!.resize();
       if (!this.touched) this.scene!.fitView();
     }).observe(stage);
-    motion.addEventListener('change', () => {
-      this.choreography.setReducedMotion(motion.matches);
-      this.critters?.setReducedMotion(motion.matches);
+    onMotionChange(() => {
+      this.choreography.setReducedMotion(reducedMotion());
+      this.critters?.setReducedMotion(reducedMotion());
       this.draw();
     });
     const follow = (): void => {
@@ -269,6 +269,7 @@ export class Office {
         this.shown = key;
         this.shownSeed = office.seed;
         this.drawn = true;
+        if (import.meta.env.DEMO) document.getElementById('demo-loading')?.remove();
         this.canvas.style.visibility = '';
         this.place();
         this.applyFocus();
@@ -395,7 +396,7 @@ export class Office {
     const key = `${message.project}|${message.office.seed}`;
     if (this.critters && key === this.crittersOf) return this.critters.setOffice(message.office);
     this.crittersOf = key;
-    this.critters = new Critters(message.office, { reducedMotion: motion.matches });
+    this.critters = new Critters(message.office, { reducedMotion: reducedMotion() });
   }
 
   private stepCritters(): void {

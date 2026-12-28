@@ -15,7 +15,7 @@ A live 3D office for your AI coding agents. It runs only on your computer. You n
 - Open again: `agent-office open`, or "Agent Office" in your app menu. The service starts when you log in.
 - Open it together with `t3`: `agent-office shell install`, then open a new terminal.
 - Settings: the gear button in the left drawer.
-- Update: run the command of step 1 again.
+- Update: `agent-office update`. The app asks GitHub once a day for the newest version number (sends nothing about you); turn this off in Settings.
 - Remove: `sudo pacman -R agent-office`. It also takes your hooks out. Your projects stay.
 - Something fails: `journalctl --user -u agent-office`, `~/.agent-office/server.log`, `agent-office list`.
 - "needs Node.js 22.1" (nvm and similar): run `nvm use system`, then try again.
@@ -35,7 +35,7 @@ Yapay zekâ kodlama ajanların için canlı bir 3B ofis. Yalnızca senin bilgisa
 - Tekrar açmak: `agent-office open` ya da uygulama menüsünde "Agent Office". Servis oturum açınca başlar.
 - `t3` ile birlikte açılsın: `agent-office shell install`, sonra yeni bir terminal aç.
 - Ayarlar: sol çekmecedeki dişli düğmesi.
-- Güncelleme: 1. adımdaki komutu yeniden çalıştır.
+- Güncelleme: `agent-office update`. Uygulama günde bir kez GitHub'dan en yeni sürüm numarasını sorar (senin hakkında hiçbir şey göndermez); Ayarlar'dan kapatabilirsin.
 - Kaldırma: `sudo pacman -R agent-office`. Hook'ları da siler. Projelerin kalır.
 - Bir şey çalışmazsa: `journalctl --user -u agent-office`, `~/.agent-office/server.log`, `agent-office list`.
 - "needs Node.js 22.1" uyarısı (nvm ve benzeri): `nvm use system` çalıştırıp tekrar dene.

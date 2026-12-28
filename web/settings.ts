@@ -5,9 +5,14 @@ export interface Settings extends SceneEffects {
   quality?: QualityMode;
   /** Cats and mascots; on unless turned off. */
   critters?: boolean;
+  /** 'system' (default) follows the system's wish for reduced motion. */
+  animations?: 'system' | 'always';
+  /** Desktop notification and chime when an agent needs the user; both off unless turned on. */
+  notify?: boolean;
+  sound?: boolean;
 }
 
-const KEY = 'agent-office.settings';
+export const SETTINGS_KEY = 'agent-office.settings';
 const QUALITY = ['auto', 'low', 'medium', 'high'];
 const GLOW = ['off', 'simple', 'full'];
 
@@ -19,19 +24,22 @@ export function parseSettings(text: string | null): Settings {
   } catch {
     return {};
   }
-  const { quality, glow, agentShadows, particles, critters } = stored;
+  const { quality, glow, agentShadows, particles, critters, animations, notify, sound } = stored;
   return {
     ...(QUALITY.includes(quality as string) && { quality: quality as QualityMode }),
     ...(GLOW.includes(glow as string) && { glow: glow as SceneEffects['glow'] }),
     ...(typeof agentShadows === 'boolean' && { agentShadows }),
     ...(typeof particles === 'boolean' && { particles }),
     ...(typeof critters === 'boolean' && { critters }),
+    ...((animations === 'system' || animations === 'always') && { animations }),
+    ...(typeof notify === 'boolean' && { notify }),
+    ...(typeof sound === 'boolean' && { sound }),
   };
 }
 
 export function loadSettings(): Settings {
   try {
-    return parseSettings(localStorage.getItem(KEY));
+    return parseSettings(localStorage.getItem(SETTINGS_KEY));
   } catch {
     return {};
   }
@@ -39,7 +47,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
     // Private window: not remembered.
   }

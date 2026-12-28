@@ -8,13 +8,17 @@ import { documentsOf, isUnread, loadMarks, markRead, ownerOf, saveMarks } from '
 import { createDrawer, openDrawer } from './drawer.ts';
 import { renderLogbook, setupLogbook } from './logbook.ts';
 import { connect } from './connection.ts';
+import { setAnimations } from './motion.ts';
+import { createNotifier, unlockChime } from './notify.ts';
 import { setupNewOffice } from './new-office.ts';
+import { titleOf } from './labels.ts';
 import { Office } from './office.ts';
 import { setupReader } from './reader.ts';
 import { fetchReport } from './report.ts';
 import { renderTasks, renderTrophies } from './shelf.ts';
-import { loadSettings, saveSettings, type Settings } from './settings.ts';
+import { loadSettings, saveSettings, type Settings, SETTINGS_KEY } from './settings.ts';
 import { setupSettings } from './settings-panel.ts';
+import { createVersionReload, setupUpdateNotice } from './update.ts';
 import type { Visible } from './visible.ts';
 import { unlockVoice } from './voice.ts';
 import {
@@ -30,6 +34,8 @@ let agents: Visible[] = [];
 
 let message: OfficeMessage | undefined;
 let settings: Settings = loadSettings();
+// Before the office: it asks on the way up.
+setAnimations(settings.animations);
 
 const ambience = createAmbience();
 const office = new Office(
@@ -120,6 +126,10 @@ function render(): void {
   renderTrophies(byId('pane-trophies'), snapshot.trophies?.[current]);
   ambience.set({ typing: agents.filter((v) => v.state === 'coding' || v.state === 'writing').length, rain: office.rain() });
   renderHint(snapshot.projects.find((p) => p.id === current), agents.length === 0);
+  notify(snapshot.projects.flatMap((p) => everyone.get(p.id)!.map(({ agent, state }) => ({
+    project: p.id, projectName: p.name, id: agent.id, name: agent.name, title: titleOf(agent), state, updated_at: agent.updated_at,
+  }))));
+  updateNotice.show(snapshot.update);
 }
 
 function selectServer(id: string | null): void {
@@ -210,8 +220,28 @@ byId('floors').querySelectorAll('button').forEach((button, i) => (button.onclick
 const panel = setupSettings(() => settings, () => office.stats(), (next) => {
   settings = next;
   saveSettings(next);
+  setAnimations(next.animations);
   office.apply(next);
 });
+const notify = createNotifier({
+  wanted: () => settings,
+  current: () => current,
+  open: (project, agent) => {
+    uncover();
+    openProject(project);
+    select(agent, true);
+  },
+});
+// Another tab changed the settings.
+addEventListener('storage', (e) => {
+  if (e.key !== null && e.key !== SETTINGS_KEY) return;
+  settings = loadSettings();
+  setAnimations(settings.animations);
+  office.apply(settings);
+});
+// After a reload the chime, too, needs one gesture before it may play.
+addEventListener('pointerdown', () => settings.sound && unlockChime(), true);
+addEventListener('keydown', () => settings.sound && unlockChime(), true);
 
 // Office sounds: off until asked for; a browser lets them start only at a click or a key.
 const sounds = byId('sounds');
@@ -257,7 +287,20 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('hashchange', render);
 
+const updateNotice = setupUpdateNotice();
+const checkReload = createVersionReload(
+  (() => {
+    try {
+      return sessionStorage;
+    } catch {
+      return null;
+    }
+  })(),
+  () => location.reload(),
+);
+
 const server = connect((s) => {
+  if (checkReload(s.version)) return;
   snapshot = s;
   render();
 }, (o) => {

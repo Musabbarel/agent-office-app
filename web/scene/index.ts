@@ -1,4 +1,5 @@
 import { Matrix4, Vector3, type Texture } from 'three';
+import { onMotionChange, reducedMotion } from '../motion.ts';
 import type { Critter } from '../critters.ts';
 import { CritterLayer } from './critters.ts';
 import { type Burning, FlameLayer } from './flames.ts';
@@ -140,7 +141,7 @@ export class OfficeScene {
   private readonly trophyModels = new Map<TrophyModel, LoadedModel>();
   private racks: readonly RackProp[] = [];
   private books: readonly BookProp[] = [];
-  private readonly motion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  private stopMotion: (() => void) | undefined;
   private envTexture: Texture | null = null;
   private currentBatch: OfficeBatch | null = null;
   private currentSurroundings: SurroundingsHandle | null = null;
@@ -172,7 +173,7 @@ export class OfficeScene {
     this.now = options.now ?? (() => new Date());
     this.forcedWeather = options.weather;
     this.step = officeStep(this.now(), this.forcedWeather);
-    this.assets = new AssetLibrary(options.assetsBaseUrl ?? '/assets/models');
+    this.assets = new AssetLibrary(options.assetsBaseUrl ?? `${import.meta.env.BASE_URL}assets/models`);
     this.qualityCtrl = new AutoQualityController(options.quality ?? 'auto');
     if (this.qualityCtrl.mode === 'auto') {
       this.qualityCtrl.level = recallAutoLevel() ?? this.qualityCtrl.level;
@@ -199,7 +200,7 @@ export class OfficeScene {
     this.layered.liveScene.add(this.lighting.liveGroup, this.agents.group, this.critters.group, this.flames.group, this.things.lit);
     this.layered.particleScene.add(this.particles.points);
     this.layered.propScene.add(this.props.group, this.things.flat, this.clocks.group, this.weather.group);
-    this.motion?.addEventListener('change', this.onMotion);
+    this.stopMotion = onMotionChange(this.onMotion);
 
     this.rebuildEnvironment();
     this.effects = this.applyEffects();
@@ -276,7 +277,7 @@ export class OfficeScene {
     this.agents.setGlow(effects.glow);
     this.layered.agentShadows = effects.agentShadows;
     // Reduced motion: agents hold a pose and no dust drifts.
-    const still = this.motion?.matches ?? false;
+    const still = reducedMotion();
     this.agents.setStill(still);
     this.critters.setStill(still);
     this.flames.setStill(still);
@@ -683,13 +684,13 @@ export class OfficeScene {
       this.lastTickMs = tMs;
 
       const moving =
-        this.agents.hasWalkingAgents() || this.flames.hasMoving() || (this.things.hasMoving() && !this.motion?.matches) || this.agentsDirty || this.layered.isViewDirty(tMs);
+        this.agents.hasWalkingAgents() || this.flames.hasMoving() || (this.things.hasMoving() && !reducedMotion()) || this.agentsDirty || this.layered.isViewDirty(tMs);
       const baking = this.layered.isStaticBusy();
       const activity: SceneActivity = moving
         ? 'moving'
-        : this.critters.hasMoving() && !this.motion?.matches
+        : this.critters.hasMoving() && !reducedMotion()
           ? 'critters'
-          : this.extrasDirty || (this.agents.getVisibleCount() > 0 && !this.motion?.matches)
+          : this.extrasDirty || (this.agents.getVisibleCount() > 0 && !reducedMotion())
             ? 'animating'
             : 'still';
       // Weather alone asks for few frames; a clear, quiet office for none.
@@ -716,7 +717,7 @@ export class OfficeScene {
       this.critters.update(dt);
       this.flames.update(dt);
       this.weather.update(dt);
-      this.things.update(dt, this.motion?.matches ?? false);
+      this.things.update(dt, reducedMotion());
       if (this.effects.particles) this.particles.update(timeSec);
       this.layered.renderFrame(dt, tMs, this.lighting.getSunDirection());
 
@@ -754,7 +755,7 @@ export class OfficeScene {
     disposeTints(this.currentSurroundings?.group);
     this.currentScenery?.dispose();
     this.things.dispose();
-    this.motion?.removeEventListener('change', this.onMotion);
+    this.stopMotion?.();
     this.agents.dispose();
     this.critters.dispose();
     this.flames.dispose();

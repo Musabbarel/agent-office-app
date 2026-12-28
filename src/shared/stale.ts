@@ -31,19 +31,28 @@ const isWork = (state: WritableState): boolean => state !== 'idle' && state !== 
 /**
  * Last work time, remembered by the server: a write that is work, or that ends work, counts;
  * repeated idle/done writes do not. With no memory (first sight, restart) it is `updated_at`.
+ * Opening the session counts too.
  */
 export function workedAt(
-  status: Pick<AgentStatus, 'state' | 'updated_at'>,
+  status: Pick<AgentStatus, 'state' | 'updated_at' | 'arrived_at'>,
   previous?: Pick<AgentStatus, 'state'> & { worked_at: string },
 ): string {
-  return !previous || isWork(status.state) || isWork(previous.state) ? status.updated_at : previous.worked_at;
+  if (!previous || isWork(status.state) || isWork(previous.state)) return status.updated_at;
+  return beforeArrival(previous.worked_at, status) ? status.arrived_at! : previous.worked_at;
 }
 
-type Timed = Pick<AgentStatus, 'state' | 'updated_at' | 'finished_at'> & { worked_at?: string };
+type Timed = Pick<AgentStatus, 'state' | 'updated_at' | 'finished_at' | 'arrived_at'> & { worked_at?: string };
+
+/** Whether this moment is not after the session opened, so that it says nothing about the session now. */
+export const beforeArrival = (at: string, agent: Pick<AgentStatus, 'arrived_at'>): boolean =>
+  !!agent.arrived_at && Date.parse(at) <= Date.parse(agent.arrived_at);
 
 /** When the agent's work ended, or undefined while it has not. */
-const finishedAt = (agent: Timed): string | undefined =>
-  agent.finished_at ?? (agent.state === 'done' ? (agent.worked_at ?? agent.updated_at) : undefined);
+function finishedAt(agent: Timed): string | undefined {
+  const at = agent.finished_at ?? (agent.state === 'done' ? (agent.worked_at ?? agent.updated_at) : undefined);
+  // Closing a session that did nothing since it opened ends no work: nothing to celebrate.
+  return at && beforeArrival(at, agent) ? undefined : at;
+}
 
 /** When the agent started idling, or will start if it stays silent. */
 export function idleSince(agent: Timed): number {

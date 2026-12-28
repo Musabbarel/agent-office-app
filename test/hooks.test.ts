@@ -18,6 +18,7 @@ beforeEach(() => {
     USERPROFILE: 'user',
     CLAUDE_CONFIG_DIR: 'claude',
     CODEX_HOME: 'codex',
+    XDG_CONFIG_HOME: 'xdg',
     AGENT_OFFICE_HOME: 'office',
   })) {
     vi.stubEnv(name, join(base, path));
@@ -182,7 +183,9 @@ describe('hook runner', () => {
     }
     expect(only().closed).toBe(true);
     await send('SessionStart', { source: 'resume' });
-    expect(only()).toMatchObject({ state: 'idle', finished_at });
+    // Opened again: it has just arrived, whatever ended before.
+    expect(only()).toMatchObject({ state: 'idle', arrived_at: only().updated_at });
+    expect(only().finished_at).toBeUndefined();
     expect(only().closed).toBeUndefined();
     await send('UserPromptSubmit');
     expect(only()).toMatchObject({ state: 'thinking' });
@@ -366,7 +369,9 @@ describe('hook runner', () => {
 });
 
 describe('setup and uninstall', () => {
-  const files = (): Record<Tool, string> => ({
+  // The tools with a JSON config; OpenCode takes a plugin file (opencode-cursor.test.ts).
+  const files = (): Record<Exclude<Tool, 'opencode'>, string> => ({
+    cursor: join(base, 'user', '.cursor', 'hooks.json'),
     'claude-code': join(base, 'claude', 'settings.json'),
     codex: join(base, 'codex', 'hooks.json'),
     antigravity: join(base, 'user', '.gemini', 'config', 'hooks.json'),
@@ -439,7 +444,7 @@ describe('setup and uninstall', () => {
     expect(setupHooks('setup', ['claude-code']).ok).toBe(false);
     expect(read(files()['claude-code'])).toBe('// comment\n{}');
     expect(readdirSync(join(base, 'claude'))).toEqual(['settings.json']);
-    expect(setupHooks('setup', ['cursor']).ok).toBe(false);
+    expect(setupHooks('setup', ['notatool']).ok).toBe(false);
   });
 
   it('quotes paths', () => {

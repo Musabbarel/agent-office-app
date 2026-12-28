@@ -106,6 +106,10 @@ const rig = manifest.models.find((m) => m.type === 'agent_rig');
 await page.setViewportSize({ width: 1800, height: 1150 });
 await page.evaluate((c) => window.showClips('agents/agent_rig.glb', ['anthropic', 'openai', 'google'].map((b) => `agents/body_${b}.glb`), c, 7, 1.75, 2), rig.clips.map((c) => c.name));
 await page.screenshot({ path: path.join(root, 'previews/threejs_clips.png') });
+await page.setViewportSize({ width: 2100, height: 1320 });
+await page.evaluate((b) => window.showLineUp(b, [['sit_idle', 0.6], ['code', 0.5], ['walk', 0.2]], [{ px: 215, h: 290 }, { px: 100, h: 150 }]),
+  ['anthropic', 'openai', 'google', 'opencode', 'cursor']);
+await page.screenshot({ path: path.join(root, 'previews/agents_five.png') });
 const cat = manifest.models.find((m) => m.type === 'cat');
 await page.setViewportSize({ width: 1400, height: 800 });
 await page.evaluate(([f, c]) => window.showClips(f, [], c, 7, 0.75, 1), [cat.file, cat.clips.map((c) => c.name)]);

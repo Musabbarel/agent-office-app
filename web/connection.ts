@@ -46,3 +46,5 @@ export function connect(
     },
   };
 }
+
+export const demoFetch: typeof fetch | undefined = undefined;

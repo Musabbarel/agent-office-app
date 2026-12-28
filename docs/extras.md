@@ -136,3 +136,16 @@ Words used by the owner: **tag** = the personal name (Ateş, Musab), stays; **na
 
 - The heading row of the left drawer has two small buttons: a gear that opens the settings panel (quality, glow, agent shadows, smoke and dust), and "New office".
 - "New office" replaces the office of the current project by a new random one with another floor plan and style. It asks once in place, because the old office is gone for good. Agents, names, logbook and history stay.
+
+## 17. Open together with T3 Code
+
+- While the office server runs in the background, it polls T3 Code's `userdata/server-runtime.json` (read-only, under `$T3CODE_HOME` or `~/.t3`) and opens the office automatically when a new T3 Code server starts, whether launched from a menu or a terminal.
+- Starts older than the office server, dead processes and already-seen starts are ignored, and the server waits about 3 seconds before opening so an already-connected tab or the terminal wrapper can claim it instead.
+- Controlled by `openWithT3` in `~/.agent-office/config.json` (on by default) and the "Open together with T3 Code" switch in the settings panel.
+
+## 18. Animations and notifications
+
+- "Animations" in the settings panel: "Follow the system" (default) holds everything still when the system asks for reduced motion; "Always on" ignores that wish. It applies at once.
+- "Notify me" and "Sound", both off by default: when an agent in any project starts to wait for you or fails, a desktop notification (name, title and project only) and a short chime, also from a background tab. The browser is asked for permission only when "Notify me" is turned on.
+- Once per agent and waiting period; several at once are combined; nothing for those already waiting when the page loaded, nor while you are looking at that office. A click focuses the tab and opens the project and agent. With several tabs, only one notifies.
+- A session that opens (session start, not a compaction) has just arrived (`arrived_at` in its status file): idle time counts from then.

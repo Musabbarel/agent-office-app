@@ -106,3 +106,80 @@ window.showClips = async (rigFile, bodies, clips, cols, height, side) => {
   }
 };
 </script>
+<script type="module">
+// All bodies side by side: large and 100 px high, on a light and a dark floor, one row per clip.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+window.showLineUp = async (bodies, clips, sizes) => {
+  document.body.replaceChildren();
+  const W = innerWidth, H = innerHeight, half = W / 2, cw = half / bodies.length;
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  r.setSize(W, H);
+  r.toneMapping = THREE.NeutralToneMapping;
+  r.shadowMap.enabled = true;
+  document.body.append(r.domElement);
+  const s = new THREE.Scene();
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+  s.environmentIntensity = 0.7;
+  const sun = new THREE.DirectionalLight('#ffe2c0', 2.4);
+  sun.position.set(3, 6, 4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 });
+  sun.shadow.normalBias = 0.01;
+  s.add(sun);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.45, 32), new THREE.MeshStandardMaterial({ color: '#7d6a58', roughness: 0.8 }));
+  stool.position.set(0, 0.225, 0);
+  stool.castShadow = stool.receiveShadow = true;
+  s.add(floor, stool);
+  const agents = [];
+  for (const b of bodies) {
+    const rig = await loader.loadAsync('/assets/models/agents/agent_rig.glb');
+    const body = (await loader.loadAsync(`/assets/models/agents/body_${b}.glb`)).scene;
+    rig.scene.updateMatrixWorld(true);
+    rig.scene.getObjectByName('body').attach(body);
+    rig.scene.traverse((o) => { o.castShadow = true; o.frustumCulled = false; });
+    agents.push(rig);
+  }
+  r.autoClear = false;
+  r.setScissorTest(true);
+  const label = (t, x, y, c) => {
+    const d = document.createElement('div');
+    d.textContent = t;
+    d.style.cssText = `position:absolute;left:${x}px;top:${y}px;font:600 15px sans-serif;color:${c}`;
+    document.body.append(d);
+  };
+  let top = 0;
+  for (const { px, h } of sizes) for (const [clip, t] of clips) {
+    [['#c9c6c0', '#333'], ['#2b2a29', '#ddd']].forEach(([color, ink], f) => {
+      floor.material.color.set(color);
+      agents.forEach((g, i) => {
+        const k = 1.1 / px, cam = new THREE.OrthographicCamera(-cw * k / 2, cw * k / 2, h * k / 2, -h * k / 2, 0.1, 60);
+        cam.position.set(12, 12.7, 12);
+        cam.lookAt(0, 0.6, 0);
+        const seated = !['walk'].includes(clip), mix = new THREE.AnimationMixer(g.scene);
+        mix.clipAction(THREE.AnimationClip.findByName(g.animations, clip)).play();
+        mix.setTime(t);
+        g.scene.rotation.y = Math.PI / 6;
+        stool.visible = seated;
+        s.add(g.scene);
+        const x = f * half + i * cw, y = H - top - h;
+        r.setViewport(x, y, cw, h);
+        r.setScissor(x, y, cw, h);
+        r.clear();
+        r.render(s, cam);
+        s.remove(g.scene);
+      });
+      label(`${clip}, ${px} px`, f * half + 10, top + 6, ink);
+      if (!top) bodies.forEach((b, i) => label(b, f * half + i * cw + cw / 2 - 34, h - 24, ink));
+    });
+    top += h;
+  }
+};
+</script>

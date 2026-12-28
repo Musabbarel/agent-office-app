@@ -70,3 +70,5 @@ that the light mesh is made from. Skeleton, clips, anchors, names, sizes and the
   `cat_stretch` plays once and ends standing. The coat is the slot `primary`.
 - Test offices: `python test_offices.py garden|waterside|city out.png 1600 24` (Scandinavian, colourful studio, dark
   executive on two floors). The railing, posts and slab edge of the upper floor are drawn by that script only.
+- `agents/body_opencode` and `agents/body_cursor` work like the other bodies: attach to `body` of the rig, slots `body` and
+  `rim`, normal maps `textures/body_opencode_normal.webp` and `textures/body_cursor_normal.webp`.

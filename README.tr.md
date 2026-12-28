@@ -10,6 +10,8 @@
 
 <img src="docs/images/office-live.webp" alt="Gece masalarında çalışan ajanlar; her birinin adı, modeli ve görevi görünüyor" width="960">
 
+<a href="https://musabbarel.github.io/agent-office-app/">Tarayıcıda dene</a>
+
 </div>
 
 Claude, Codex ve Antigravity terminalde ya da sohbet penceresinde çalışır. Birkaçını aynı anda çalıştırınca kimin ne yaptığını takip etmek zorlaşır. Agent Office her birine bir beden, bir masa ve bir isim etiketi verir; tek bakışta görürsün.
@@ -27,7 +29,7 @@ Ofis `http://localhost:4747` adresinde açılır. Sonra:
 1. **Yapay zekâ araçlarını kapatıp aç**, böylece ofise haber vermeye başlarlar.
 2. **Yalnızca Codex'te:** `/hooks` yaz ve yeni hook'lara güven.
 
-Node.js 22.1 veya yenisi gerekir; Arch ve CachyOS'ta kendiliğinden kurulur. Kaldırmak için aynı komutun sonunu `| sh -s -- --uninstall` yap.
+Node.js 22.1 veya yenisi gerekir; Arch ve CachyOS'ta kendiliğinden kurulur. Güncellemek için `agent-office update` çalıştır. Kaldırmak için aynı komutun sonunu `| sh -s -- --uninstall` yap.
 
 Windows ve macOS sürümleri üzerinde çalışıyoruz.
 
@@ -43,7 +45,19 @@ Windows ve macOS sürümleri üzerinde çalışıyoruz.
 | Sunucu dolabındaki ışıklar | Bilgisayarında yerel bir sunucu çalışıyor |
 | Masadaki belge | Ajan bir Markdown veya PDF yazdı; tıklayıp okuyabilirsin |
 
+İstersen ayarlardan "Notify me" ve "Sound"u aç: bir ajan seni beklediğinde veya hata verdiğinde bildirim gelir ve kısa bir zil çalar.
+
 <img src="docs/images/desks.jpg" alt="Masaların yakından görünümü: ajanlar, bir kedi ve alev almış bir ajan" width="100%">
+
+## Çalıştığı araçlar
+
+| Araç | Durum |
+|---|---|
+| Claude Code, Codex | Çalışıyor |
+| Antigravity | Çalışıyor, biraz daha az şey gösterir |
+| Gemini CLI | Destekleniyor, henüz pek denenmedi |
+| OpenCode (2.x) | Çalışıyor; Linux'ta 2.6.7 ile denendi |
+| Cursor | Belgelerine göre destekleniyor, gerçek oturumda denenmedi; daha az şey gösterir, onayını beklediğini gösteremez |
 
 ## Her projenin ofisi farklı
 
@@ -53,7 +67,7 @@ On kat planı, on mobilya tarzı; dışarıda şehir, bahçe ya da su. Ajan say�
 
 ## Gizlilik
 
-Her şey yalnızca senin bilgisayarında çalışır. Hesap yok, izleme yok, internete hiçbir şey gönderilmez. Yazdığın istekler, komutlar ve kodun kaydedilmez.
+Her şey kendi bilgisayarında çalışır. Hesap yok, izleme yok; yazdığın istekler, komutlar ve kodun kaydedilmez. Paketlenmiş sürüm günde bir kez GitHub'dan en yeni sürüm numarasını sorar, senin hakkında hiçbir bilgi göndermez; bunu Ayarlar'dan (`config.json` içinde `checkUpdates`) kapatabilirsin.
 
 ## Daha fazlası
 
@@ -61,4 +75,4 @@ Her şey yalnızca senin bilgisayarında çalışır. Hesap yok, izleme yok, int
 - [Ayrıntılı kılavuz](docs/guide.md) (İngilizce)
 - Hata mı buldun? [Buraya yaz](https://github.com/Musabbarel/agent-office-app/issues), ekran görüntüsü eklersen çok yardımcı olur.
 
-Lisans: [AGPL-3.0](LICENSE). Serbestçe kullan, değiştir, paylaş; değiştirilmiş bir sürümü dağıtan veya internetten sunan kendi kodunu da açmak zorundadır. Claude, OpenAI ve Gemini logoları sahiplerinin markasıdır, bu projeyle bağlantıları yoktur.
+Lisans: [AGPL-3.0](LICENSE). Serbestçe kullan, değiştir, paylaş; değiştirilmiş bir sürümü dağıtan veya internetten sunan kendi kodunu da açmak zorundadır. Claude, OpenAI, Gemini, OpenCode ve Cursor logoları sahiplerinin markasıdır, bu projeyle bağlantıları yoktur.

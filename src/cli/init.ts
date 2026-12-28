@@ -164,7 +164,7 @@ function undoFiles(record: InitRecord): void {
       saveConfig({ ...config, roots: config.roots.filter((root) => root !== record.root) });
       const now = loadConfig();
       const untouched = record.config === null ? { port: now.port, roots: [], projects: [] } : JSON.parse(record.config);
-      const same = isDeepStrictEqual(now, { port: now.port, roots: [], projects: [], ...untouched });
+      const same = isDeepStrictEqual(now, { port: now.port, roots: [], projects: [], openWithT3: true, checkUpdates: true, ...untouched });
       if (same && record.config === null) rmSync(file);
       else if (same) writeFileSync(file, record.config!);
       console.log(`Removed the project root ${record.root}`);

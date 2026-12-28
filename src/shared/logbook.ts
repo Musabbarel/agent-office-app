@@ -99,6 +99,9 @@ export function logPage(all: readonly LogEntry[], { before, limit = 20, q = '', 
 
 /** Whose logo an agent's name calls for. */
 export function providerOfName(name: string): Provider | null {
+  // The tool first: its models are those of other makers.
+  if (/\bopencode\b/i.test(name)) return 'opencode';
+  if (/\bcursor\b/i.test(name)) return 'cursor';
   if (/\b(claude|opus|sonnet|haiku|fable)\b/i.test(name)) return 'anthropic';
   if (/\b(gpt[-\w.]*|codex|openai|sol|astra)\b/i.test(name)) return 'openai';
   return /\b(gemini|neon|carbon|antigravity)\b/i.test(name) ? 'google' : null;

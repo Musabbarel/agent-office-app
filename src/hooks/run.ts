@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findProject, privateDir, readRegular, realPath } from '../server/config.ts';
 import { DOCUMENT_FILE, isDocumentPath } from '../shared/documents.ts';
 import { CRASHED_REMOVE_AFTER_MS, FORGET_AFTER_MS, HOME_AFTER_MS, TEMP_REMOVE_AFTER_MS } from '../shared/stale.ts';
+import { cursorEvent } from './cursor.ts';
 import { ALLOW_FLAG, buildStatus, mapHook, OWN_FILE, TOOLS, type Change, type Tool } from './map.ts';
 
 const MAX_STDIN = 8 * 1024 * 1024;
@@ -225,10 +226,10 @@ function apply(tool: Tool, change: Change, event: Record<string, unknown>): void
 
 function main(): void {
   const tool = process.argv[2] as Tool;
-  // These two expect a JSON object from every hook; the others treat silence as "no opinion".
+  // These expect a JSON object from every hook (`{}` decides nothing); the others treat silence as "no opinion".
   // Antigravity's docs call `{}` a pass-through, but its ACP build denies the tool call without an explicit decision.
   if (process.argv.includes(ALLOW_FLAG)) writeSync(1, '{"decision":"allow"}\n');
-  else if (tool === 'gemini-cli' || tool === 'antigravity') writeSync(1, '{}\n');
+  else if (tool === 'gemini-cli' || tool === 'antigravity' || tool === 'cursor') writeSync(1, '{}\n');
   if (!TOOLS.includes(tool)) exit();
 
   const chunks: Buffer[] = [];
@@ -242,7 +243,8 @@ function main(): void {
   process.stdin.on('end', () => {
     try {
       if (size <= MAX_STDIN) {
-        const event = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const event = tool === 'cursor' ? cursorEvent(input) : input;
         const change = mapHook(tool, event);
         if (change) apply(tool, change, event);
       }

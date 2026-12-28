@@ -10,8 +10,8 @@ import { ZodError } from 'zod';
 import type { LocalServer, BrowserMessage, OfficeDocument, OfficeMessage, ProjectInfo, Snapshot, SnapshotAgent } from '../shared/protocol.ts';
 import { agentStatusSchema, type AgentStatus } from '../shared/schema.ts';
 import { STATES } from '../shared/states.ts';
-import { effectiveState, isForgotten, workedAt } from '../shared/stale.ts';
-import { listProjects, realPath } from './config.ts';
+import { beforeArrival, effectiveState, isForgotten, workedAt } from '../shared/stale.ts';
+import { listProjects, loadConfig, realPath, saveConfig } from './config.ts';
 import { DocumentTracker, openDocument } from './documents.ts';
 import { localServers, type Listening } from './local.ts';
 import { ProjectLog } from './history.ts';
@@ -20,9 +20,11 @@ import { logPage } from '../shared/logbook.ts';
 import { loadCatalog, newOffice, seatedOffice, seatingKey, teamsOf } from './office.ts';
 import type { Office } from '../office/schema.ts';
 import { People } from './people.ts';
+import { T3Watcher } from './t3-app.ts';
 import { sessionLinks, threadTitles, type SessionLink } from './t3-titles.ts';
 import { taskReader } from './tasks.ts';
 import { peerAllowed, proofOf, removeState, writeState } from './trust.ts';
+import { createUpdateChecker, readPackage } from './updates.ts';
 import type { TaskBoard } from '../shared/extras.ts';
 
 export const REPO_DIR = fileURLToPath(new URL('../../', import.meta.url));
@@ -33,6 +35,8 @@ const MAX_STATUS_BYTES = 64 * 1024;
 const DEBOUNCE_MS = 50;
 const REFRESH_MS = 2000; // How often new project folders, config edits, task files and assets are picked up.
 const LOOK_MS = 3000; // How often local servers and documents are looked for.
+const OPEN_DELAY_MS = 3000; // Wait briefly so the shell wrapper or a reconnecting tab can claim a T3 start.
+const MAX_SETTINGS_BYTES = 1024;
 const NEW_OFFICE_EVERY_MS = 2000;
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -113,6 +117,19 @@ export interface ServerOptions {
   titlesFile?: string;
   /** Whose connections are answered; only tests change it. */
   uid?: number;
+  /** Opens a browser when T3 Code starts; only `start` passes the real one. */
+  openBrowser?: (url: string) => void;
+  /** How long to wait for a browser to connect before opening; only tests shorten it. */
+  openDelayMs?: number;
+  /** Override update-check behavior; only tests change these. */
+  updateCheck?: {
+    version?: string;
+    packaged?: boolean;
+    baseUrl?: string;
+    initialDelayMs?: number;
+    intervalMs?: number;
+    timeoutMs?: number;
+  };
 }
 
 /** Directory identity across platforms; `null` for missing paths, files, and symlinks/junctions. */
@@ -221,9 +238,11 @@ function scan(project: Watched): void {
       if (`${status.id}.json` !== name) throw new Error('file name does not match the agent id');
       const previous = project.agents.get(name);
       const worked_at = workedAt(status, previous);
-      // An `idle` written after `done` by hand must not forget that the work is finished.
+      // An `idle` written after `done` by hand must not forget that the work is finished,
+      // but what ended before the session opened again is over.
+      const ended = previous?.finished_at;
       const finished_at = status.finished_at ??
-        (status.state === 'done' ? worked_at : status.state === 'idle' ? previous?.finished_at : undefined);
+        (status.state === 'done' ? worked_at : status.state === 'idle' && ended && !beforeArrival(ended, status) ? ended : undefined);
       if (status.documents) project.tracker.note(status.id, status.documents);
       next.set(name, { ...status, finished_at, worked_at, busy_since: null });
       project.warned.delete(name);
@@ -264,6 +283,41 @@ function listFiles(dir: string): string[] {
   }
 }
 
+/** Reads a small JSON body; rejects oversized payloads without buffering them. */
+function readJsonBody(req: IncomingMessage, max: number): Promise<unknown> {
+  return new Promise((done, fail) => {
+    const length = Number(req.headers['content-length']);
+    if (Number.isFinite(length) && length > max) {
+      fail(Object.assign(new Error('too large'), { status: 413 }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let oversized = false;
+    req.on('data', (chunk: Buffer) => {
+      if (oversized) return;
+      total += chunk.length;
+      if (total > max) {
+        oversized = true;
+        fail(Object.assign(new Error('too large'), { status: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (oversized) return;
+      try {
+        done(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        fail(Object.assign(new Error('invalid JSON'), { status: 400 }));
+      }
+    });
+    req.on('error', (error) => {
+      if (!oversized) fail(error);
+    });
+  });
+}
+
 export async function startServer(options: ServerOptions): Promise<OfficeServer> {
   const webDir = resolve(options.webDir ?? WEB_DIR);
   const assetsDir = resolve(options.assetsDir ?? join(REPO_DIR, 'assets'));
@@ -284,6 +338,29 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
   let token = '';
   let bound = 0;
   const peers = new WeakMap<Socket, boolean>();
+  let t3 = new T3Watcher(Date.now());
+  let openWithT3 = true;
+  let pendingOpen: NodeJS.Timeout | undefined;
+  const pkg = readPackage(REPO_DIR);
+  const serverVersion = options.updateCheck?.version ?? pkg.version;
+  const packaged = options.updateCheck?.packaged ?? pkg.packaged;
+
+  const cancelOpen = (): void => {
+    if (!pendingOpen) return;
+    clearTimeout(pendingOpen);
+    pendingOpen = undefined;
+  };
+
+  const checkT3 = (): void => {
+    if (!options.openBrowser) return;
+    if (!t3.poll()) return;
+    if (!openWithT3 || clients.clients.size > 0 || pendingOpen) return;
+    pendingOpen = setTimeout(() => {
+      pendingOpen = undefined;
+      if (!openWithT3 || clients.clients.size > 0) return;
+      options.openBrowser!(`http://localhost:${bound}`);
+    }, options.openDelayMs ?? OPEN_DELAY_MS);
+  };
 
   const snapshot = (): string => {
     const message: Snapshot = {
@@ -302,6 +379,8 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
       servers: Object.fromEntries([...projects.values()].flatMap((p) => (p.servers.length ? [[p.info.id, p.servers]] : []))),
       documents: Object.fromEntries([...projects.values()].flatMap((p) => (p.documents.length ? [[p.info.id, p.documents.map((d) => ({ ...d, agent_id: p.heirs.get(d.agent_id ?? '') ?? d.agent_id }))]] : []))),
       assets: { logos: listFiles(join(assetsDir, 'logos')), models: listFiles(join(assetsDir, 'models')) },
+      ...(serverVersion && { version: serverVersion }),
+      ...(updates.available && { update: updates.available }),
     };
     return JSON.stringify(message);
   };
@@ -429,16 +508,30 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
   const schedule = (): void => {
     timer ??= setTimeout(flush, DEBOUNCE_MS);
   };
+  const updates = createUpdateChecker({
+    currentVersion: serverVersion,
+    packaged,
+    enabled: false,
+    baseUrl: options.updateCheck?.baseUrl,
+    initialDelayMs: options.updateCheck?.initialDelayMs,
+    intervalMs: options.updateCheck?.intervalMs,
+    timeoutMs: options.updateCheck?.timeoutMs,
+    onChange: schedule,
+  });
 
   const refresh = (): void => {
     let current: ProjectInfo[];
     try {
-      current = listProjects();
+      const config = loadConfig();
+      openWithT3 = config.openWithT3;
+      updates.setEnabled(config.checkUpdates);
+      current = listProjects(config);
       configError = '';
     } catch (error) {
       if (configError !== (error as Error).message) console.warn((configError = (error as Error).message));
       return;
     }
+    checkT3();
     const ids = new Set(current.map((info) => info.id));
     for (const [id, project] of projects) {
       if (ids.has(id)) continue;
@@ -564,15 +657,81 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
     return !peers.get(req.socket) || embedded || !LOCAL_HOST.test(headers.host ?? '');
   };
 
+  const settingsHeaders = {
+    'content-type': MIME['.json'],
+    'cache-control': 'no-store',
+    'cross-origin-resource-policy': 'same-origin',
+    'x-content-type-options': 'nosniff',
+  };
+
+  /** Reads or updates server-side settings from our own page only. */
+  const serveSettings = (req: IncomingMessage, res: ServerResponse): void => {
+    const { origin } = req.headers;
+    const site = req.headers['sec-fetch-site'];
+    if (site && site !== 'same-origin') return void res.writeHead(403).end('Forbidden\n');
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (origin && !origins.test(origin)) return void res.writeHead(403).end('Forbidden\n');
+      try {
+        const { openWithT3: t3Value, checkUpdates } = loadConfig();
+        openWithT3 = t3Value;
+        updates.setEnabled(checkUpdates);
+        const body = JSON.stringify({ openWithT3: t3Value, checkUpdates });
+        res.writeHead(200, settingsHeaders);
+        res.end(req.method === 'HEAD' ? undefined : body);
+      } catch {
+        res.writeHead(500, settingsHeaders).end(JSON.stringify({ error: 'Invalid config file' }));
+      }
+      return;
+    }
+    if (req.method !== 'PUT') return void res.writeHead(405, { allow: 'GET, HEAD, PUT' }).end();
+    // State changes require our own Origin and JSON, so another local port or form cannot trigger them.
+    if (!origin || !origins.test(origin)) return void res.writeHead(403).end('Forbidden\n');
+    if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return void res.writeHead(415).end();
+    void readJsonBody(req, MAX_SETTINGS_BYTES).then((body) => {
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        return void res.writeHead(400, settingsHeaders).end(JSON.stringify({ error: 'Expected a JSON object' }));
+      }
+      const input = body as Record<string, unknown>;
+      const hasT3 = 'openWithT3' in input;
+      const hasUpdates = 'checkUpdates' in input;
+      if (!hasT3 && !hasUpdates) {
+        return void res.writeHead(400, settingsHeaders).end(JSON.stringify({ error: 'Expected "openWithT3" or "checkUpdates"' }));
+      }
+      if (hasT3 && typeof input.openWithT3 !== 'boolean') {
+        return void res.writeHead(400, settingsHeaders).end(JSON.stringify({ error: '"openWithT3" must be true or false' }));
+      }
+      if (hasUpdates && typeof input.checkUpdates !== 'boolean') {
+        return void res.writeHead(400, settingsHeaders).end(JSON.stringify({ error: '"checkUpdates" must be true or false' }));
+      }
+      try {
+        const config = loadConfig();
+        const nextT3 = hasT3 ? (input.openWithT3 as boolean) : config.openWithT3;
+        const nextUpdates = hasUpdates ? (input.checkUpdates as boolean) : config.checkUpdates;
+        saveConfig({ ...config, openWithT3: nextT3, checkUpdates: nextUpdates });
+        openWithT3 = nextT3;
+        if (!nextT3) cancelOpen();
+        updates.setEnabled(nextUpdates);
+        res.writeHead(200, settingsHeaders).end(JSON.stringify({ openWithT3: nextT3, checkUpdates: nextUpdates }));
+      } catch {
+        res.writeHead(500, settingsHeaders).end(JSON.stringify({ error: 'Could not save config' }));
+      }
+    }, (error: { status?: number }) => {
+      if (res.writableEnded) return;
+      const status = error.status === 413 ? 413 : 400;
+      res.writeHead(status, status === 413 ? { connection: 'close' } : settingsHeaders).end();
+    });
+  };
+
   const server = createServer((req, res) => {
     if (refused(req)) return void res.writeHead(403).end('Forbidden\n');
-    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
     let path: string;
     try {
       path = decodeURIComponent((req.url ?? '/').split('?')[0]!);
     } catch {
       return void res.writeHead(400).end();
     }
+    if (path === '/api/settings') return serveSettings(req, res);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
     if (path === '/api/health') {
       res.writeHead(200, { 'content-type': MIME['.json'] });
       // Proves to the command line that this is the server of its state file.
@@ -619,6 +778,7 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
       return;
     }
     clients.handleUpgrade(req, socket, head, (client) => {
+      cancelOpen();
       client.on('error', () => client.terminate());
       client.on('close', () => viewing.delete(client));
       client.on('message', (data) => {
@@ -646,6 +806,7 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
   bound = (server.address() as AddressInfo).port;
   origins = ownOrigin(bound);
   token = writeState(bound);
+  t3 = new T3Watcher(Date.now());
   refresh();
   const interval = setInterval(refresh, REFRESH_MS);
   const looking = setInterval(look, LOOK_MS);
@@ -655,6 +816,8 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
     watched: () => [...projects.values()].flatMap((p) => Object.keys(p.watcher.getWatched())),
     async close() {
       removeState(bound, token);
+      cancelOpen();
+      updates.stop();
       clearInterval(interval);
       clearInterval(looking);
       clearTimeout(timer);

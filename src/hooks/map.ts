@@ -6,7 +6,7 @@ import type { AgentStatus, Provider } from '../shared/schema.ts';
 import type { WritableState } from '../shared/states.ts';
 import { milestonesIn } from './milestones.ts';
 
-export const TOOLS = ['claude-code', 'codex', 'antigravity', 'gemini-cli'] as const;
+export const TOOLS = ['claude-code', 'codex', 'antigravity', 'gemini-cli', 'opencode', 'cursor'] as const;
 /** On the PreToolUse command that older versions of `setup` installed for Antigravity, which must answer with a decision. */
 export const ALLOW_FLAG = '--allow';
 export type Tool = (typeof TOOLS)[number];
@@ -34,24 +34,27 @@ export type Change =
       keepTool?: boolean;
       /** A session T3 Code started as a delegated task; never picked as a lead for another one. */
       delegated?: boolean;
+      /** A session that opens: it has just arrived, whatever it did before. */
+      arrived?: boolean;
       /** Also remove this hook's long-finished files. */
       prune?: boolean;
     };
 
-const PREFIX: Record<Tool, string> = { 'claude-code': 'claude', codex: 'codex', antigravity: 'antigravity', 'gemini-cli': 'gemini' };
-const NAME: Record<Tool, string> = { 'claude-code': 'Claude', codex: 'Codex', antigravity: 'Antigravity', 'gemini-cli': 'Gemini' };
+const PREFIX: Record<Tool, string> = { 'claude-code': 'claude', codex: 'codex', antigravity: 'antigravity', 'gemini-cli': 'gemini', opencode: 'opencode', cursor: 'cursor' };
+const NAME: Record<Tool, string> = { 'claude-code': 'Claude', codex: 'Codex', antigravity: 'Antigravity', 'gemini-cli': 'Gemini', opencode: 'OpenCode', cursor: 'Cursor' };
 
 /** The ids this hook generates, so cleanup never touches anyone else's files. */
-export const OWN_FILE = /^(claude|codex|antigravity|gemini)-[0-9a-f]{12}(-sub-[0-9a-f]{8})?\.json$/;
+export const OWN_FILE = /^(claude|codex|antigravity|gemini|opencode|cursor)-[0-9a-f]{12}(-sub-[0-9a-f]{8})?\.json$/;
 
 const words = (text: string): Set<string> => new Set(text.split(' '));
 const READ = words(
-  'Read Grep Glob LS NotebookRead WebFetch WebSearch read_file read_many_files list_directory grep_search search_file_content glob google_web_search web_fetch read_mcp_resource list_mcp_resources search_web read_resource list_resources',
+  'Read Grep Glob LS NotebookRead WebFetch WebSearch read_file read_many_files list_directory grep_search search_file_content glob google_web_search web_fetch read_mcp_resource list_mcp_resources search_web read_resource list_resources read glob grep webfetch websearch',
 );
-const EDIT = words('Edit Write MultiEdit NotebookEdit apply_patch replace write_file edit_file');
-const SHELL = words('Bash PowerShell exec_command run_shell_command run_command');
-const SPAWN = words('Agent Task spawn_agent invoke_subagent');
-const ASK = words('AskUserQuestion ExitPlanMode ask_question ask_user');
+const EDIT = words('Edit Write MultiEdit NotebookEdit apply_patch replace write_file edit_file edit write patch StrReplace');
+const SHELL = words('Bash PowerShell exec_command run_shell_command run_command shell bash Shell');
+const SPAWN = words('Agent Task spawn_agent invoke_subagent subagent task');
+const ASK = words('AskUserQuestion ExitPlanMode ask_question ask_user question');
+const PATCH = words('apply_patch patch');
 const TOOL_STATES = words('reading writing coding running assigning');
 const KEEP_TOOL_MS = 10_000;
 const PROSE = /\.(md|markdown|mdx|txt|rst|adoc|org|tex)$/i;
@@ -69,6 +72,8 @@ export function providerFor(tool: Tool, model: string): Provider {
   if (tool === 'claude-code') return 'anthropic';
   if (tool === 'codex') return 'openai';
   if (tool === 'gemini-cli') return 'google';
+  // These two run models of many makers, so the look follows the tool.
+  if (tool === 'opencode' || tool === 'cursor') return tool;
   if (/claude/i.test(model)) return 'anthropic';
   return /gpt|openai|^o\d/i.test(model) ? 'openai' : 'google';
 }
@@ -84,9 +89,9 @@ function toolUse(name: string, input: unknown): { state: WritableState; activity
     const safe = description && description !== short(args.command);
     return { state: 'running', activity: safe ? description : 'Running a command' };
   }
-  let path = text(args.file_path ?? args.notebook_path ?? args.path ?? args.Path ?? args.AbsolutePath ?? args.TargetFile);
-  if (name === 'apply_patch') {
-    const patch = typeof input === 'string' ? input : text(args.command ?? args.input ?? args.patch);
+  let path = text(args.file_path ?? args.filePath ?? args.notebook_path ?? args.path ?? args.Path ?? args.AbsolutePath ?? args.TargetFile);
+  if (PATCH.has(name)) {
+    const patch = typeof input === 'string' ? input : text(args.command ?? args.input ?? args.patch ?? args.patchText);
     path = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/m.exec(patch)?.[1]?.trim() ?? path;
   }
   const file = fileName(path);
@@ -104,7 +109,7 @@ function toolUse(name: string, input: unknown): { state: WritableState; activity
 /**
  * A command counts only when its event proves success. Claude Code sends PostToolUse only for tools
  * that succeeded (failures are PostToolUseFailure). Codex also sends it for failed commands, so an
- * explicit exit code 0 is required. Gemini CLI reports no reliable exit status and Antigravity's
+ * explicit exit code 0 is required, as for OpenCode and Cursor. Gemini CLI reports no reliable exit status and Antigravity's
  * PostToolUse is not counted either.
  */
 function passed(tool: Tool, event: Json): Milestone[] {
@@ -113,7 +118,7 @@ function passed(tool: Tool, event: Json): Milestone[] {
   const response = object(event.tool_response);
   if (tool === 'claude-code') {
     if (response.interrupted || response.backgroundTaskId) return [];
-  } else if (tool === 'codex') {
+  } else if (tool === 'codex' || tool === 'opencode' || tool === 'cursor') {
     const code = response.exit_code ?? object(response.metadata).exit_code;
     const output = text(event.tool_response) || text(response.output);
     if (code !== 0 && !(code === undefined && /^(?:Exit code: 0|Process exited with code 0)$/m.test(output.slice(0, 400)))) return [];
@@ -126,11 +131,11 @@ function passed(tool: Tool, event: Json): Milestone[] {
 function written(name: string, input: unknown): string[] {
   const args = object(input);
   let paths: string[];
-  if (name === 'apply_patch') {
-    const patch = typeof input === 'string' ? input : text(args.command ?? args.input ?? args.patch);
+  if (PATCH.has(name)) {
+    const patch = typeof input === 'string' ? input : text(args.command ?? args.input ?? args.patch ?? args.patchText);
     paths = [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map((match) => match[1]!.trim());
   } else if (EDIT.has(name)) {
-    paths = [text(args.file_path ?? args.path ?? args.Path ?? args.AbsolutePath ?? args.TargetFile)];
+    paths = [text(args.file_path ?? args.filePath ?? args.path ?? args.Path ?? args.AbsolutePath ?? args.TargetFile)];
   } else return [];
   return paths.filter((path) => DOCUMENT_FILE.test(path)).slice(0, 20);
 }
@@ -182,8 +187,9 @@ export function mapHook(tool: Tool, input: unknown): Change | null {
     case 'SessionStart':
       if (subagent) return set('thinking', 'Starting', true);
       // Compaction restarts the session in the middle of a turn.
-      return event.source === 'compact' ? set('thinking', 'Thinking') : set('idle', 'Ready', true);
+      return event.source === 'compact' ? set('thinking', 'Thinking') : ({ ...set('idle', 'Ready', true), arrived: true } as Change);
     case 'UserPromptSubmit':
+    case 'PermissionAnswered':
     case 'BeforeAgent':
     case 'BeforeModel':
       return set('thinking', 'Thinking');
@@ -262,7 +268,8 @@ export function buildStatus(
   }
   // Hooks write these two only when work ends. Repeats and later idle writes keep the first time.
   const ends = change.state === 'done' || change.state === 'reporting';
-  const finished = ends || change.state === 'idle' ? text(stored.finished_at) || (ends ? now.toISOString() : '') : '';
+  const finished = !change.arrived && (ends || change.state === 'idle') ? text(stored.finished_at) || (ends ? now.toISOString() : '') : '';
+  const arrived = change.arrived ? now.toISOString() : text(stored.arrived_at);
   // The newest 20; older ones stay listed by the server while it runs.
   const documents = new Map<string, string>();
   for (const entry of Array.isArray(stored.documents) ? stored.documents : []) {
@@ -280,6 +287,7 @@ export function buildStatus(
     ...(thread && thread.length <= 200 && { thread_id: thread }),
     ...(documents.size && { documents: [...documents].slice(-20).map(([path, at]) => ({ path, at })) }),
     ...(finished && { finished_at: finished }),
+    ...(arrived && { arrived_at: arrived }),
     ...(Object.keys(milestones).length && { milestones }),
     ...(change.delegated && { delegated: true }),
     id: change.id,

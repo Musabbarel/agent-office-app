@@ -194,7 +194,7 @@ export class AssetLibrary {
   private readonly fallbackMaterial: MeshStandardMaterial;
   private readonly glassMaterial: ShaderMaterial;
 
-  constructor(baseUrl = '/assets/models', preloadedManifest?: AssetManifest) {
+  constructor(baseUrl = `${import.meta.env.BASE_URL}assets/models`, preloadedManifest?: AssetManifest) {
     Cache.enabled = true;
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.loader = new GLTFLoader();
@@ -608,7 +608,7 @@ export class AssetLibrary {
     });
 
     const bodies = new Map<string, Object3D>();
-    for (const provider of ['anthropic', 'openai', 'google'] as const) {
+    for (const provider of ['anthropic', 'openai', 'google', 'opencode', 'cursor'] as const) {
       try {
         const bodyGltf = await this.loadGlbFile(`agents/body_${provider}.glb`);
         const node =

@@ -89,6 +89,8 @@ const PROVIDER_STYLES: Record<AgentProvider, ProviderStyle> = {
   anthropic: { base: '#f0481a', rim: '#ff8d55' },
   openai: { base: '#04a582', rim: '#3fe3ba' },
   google: { base: '#2c6cff', rim: '#7db2ff' },
+  opencode: { base: '#8d877b', rim: '#d9cdb4' },
+  cursor: { base: '#a9bad1', rim: '#d3e3fa' },
 };
 
 /** What a vertex of the merged agent mesh belongs to: the whole part of aPart, its fraction is the height. */
@@ -635,7 +637,9 @@ export class AgentLayer {
     let visIdx = 0;
     let walkingAny = false;
 
-    for (const input of inputs) {
+    for (const given of inputs) {
+      // A page older than its server may not know a provider.
+      const input = given.provider in PROVIDER_STYLES ? given : { ...given, provider: 'anthropic' as const };
       seen.add(input.id);
       let inst = this.agents.get(input.id);
       if (inst && inst.provider !== input.provider) {

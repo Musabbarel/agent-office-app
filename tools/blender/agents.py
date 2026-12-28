@@ -1,4 +1,4 @@
-"""Agent characters: three logo bodies, one shared rig with eyes and limbs, clips.
+"""Agent characters: five logo bodies, one shared rig with eyes and limbs, clips.
 
 Rest pose: standing, facing the front (-Y in Blender, +Z in glTF), 1.1 m tall.
 Bodies are plain meshes with their origin on the floor. In the app:
@@ -29,8 +29,10 @@ BODY_MATS = {
     "anthropic": mat("#ff5a1a", None, rough=0.28, coat=0.6, emit="#ff3c00", emit_strength=0.16, nmap="body_anthropic_normal"),       # glazed ceramic
     "openai": mat("#00c496", None, rough=0.28, metal=0.35, coat=0.5, emit="#00a87c", emit_strength=0.2, nmap="body_openai_normal"),  # anodised metal
     "google": mat("#4488ff", None, rough=0.1, metal=0.05, coat=1.0, emit="#1c5cff", emit_strength=0.3),   # cut gem
+    "opencode": mat("#bdb8b0", None, rough=0.32, metal=0.4, coat=0.4, emit="#a39e96", emit_strength=0.1, nmap="body_opencode_normal"),  # anodised metal
+    "cursor": mat("#a3a7b0", None, rough=0.24, coat=0.8, emit="#70747e", emit_strength=0.12, nmap="body_cursor_normal"),       # glaze
 }
-RIM = {"anthropic": "#ffb27a", "openai": "#8dffe0", "google": "#b4d2ff"}
+RIM = {"anthropic": "#ffb27a", "openai": "#8dffe0", "google": "#b4d2ff", "opencode": "#fffaf0", "cursor": "#ccd4e2"}
 RIM_R = 0.016
 RIG_MATS = {      # two draw calls; the colours below are stored in the vertices
     "limb": mat("#ffffff", None, rough=0.42),
@@ -195,7 +197,7 @@ def bake(name, V, F, Nv, Nd):
     out.save(os.path.join(TEXTURES, name + ".webp"), quality=92, method=6)
 
 
-def shell(m, name, rings, H, d, outer, faces, floor=None):
+def shell(m, name, rings, H, d, outer, faces, floor=None, tint=None):
     """Front, back, side wall and rim of a logo body. `outer` = the outline loop inside `rings`."""
     gz, gx = np.gradient(H, PX)
     Nd = np.stack([-gx, -np.ones_like(H), gz], -1)           # rows run downwards
@@ -221,18 +223,18 @@ def shell(m, name, rings, H, d, outer, faces, floor=None):
     y, Nv = height(V), normals(V)
     bake(f"body_{name}_normal", V, F, Nv, Nd)
     uv = V / SPAN + 0.5
-    sheets = [(V, y, F, Nv, uv, None)]
+    sheets = [(V, y, F, Nv, uv, tint)]
     if floor:
-        for ring, tint in floor:
+        for ring, shade in floor:
             f = np.array(tessellate_polygon([[Vector((*p, 0)) for p in ring]]))
             a, b, c = (ring[f[:, i]] for i in range(3))
             f[((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]) < 0] = f[((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]) < 0][:, ::-1]
-            sheets.append((ring, np.full(len(ring), m.floor_y), f, np.tile([0.0, -1, 0], (len(ring), 1)), np.full((len(ring), 2), 0.004) + ring * 0.004, tint))
-    for q, h, f, n, t, tint in sheets:
+            sheets.append((ring, np.full(len(ring), m.floor_y), f, np.tile([0.0, -1, 0], (len(ring), 1)), np.full((len(ring), 2), 0.004) + ring * 0.004, shade))
+    for q, h, f, n, t, shade in sheets:
         for s in (-1, 1):                                       # front, back
             G = f if s < 0 else f[:, ::-1]
             nn = n * (1, -s, 1)
-            m.add(np.stack([q[:, 0], s * h, q[:, 1]], -1), G.tolist(), "body", tint, [t[g] for g in G], jitter=0, nrm=[nn[g] for g in G])
+            m.add(np.stack([q[:, 0], s * h, q[:, 1]], -1), G.tolist(), "body", shade, [t[g] for g in G], jitter=0, nrm=[nn[g] for g in G])
     # side wall and rim
     if (outer[:, 0] * np.roll(outer[:, 1], -1) - np.roll(outer[:, 0], -1) * outer[:, 1]).sum() < 0:
         outer = outer[::-1]
@@ -242,15 +244,15 @@ def shell(m, name, rings, H, d, outer, faces, floor=None):
     P = np.stack([outer[:, 0], np.zeros(n), outer[:, 1]], -1)
     base = sample(H, outer)[:, None] * (0, 1, 0)
 
-    def band(rows, mat):
+    def band(rows, mat, col=None):
         """rows: (offset outwards, y, normal y) from front to back."""
         W = np.concatenate([P + out * o + yy for o, yy, _ in rows])
         Q = np.concatenate([out + (0, ny, 0) for _, _, ny in rows])
         Q /= np.linalg.norm(Q, axis=1, keepdims=True)
         G = [(k * n + i, (k + 1) * n + i, (k + 1) * n + (i + 1) % n, k * n + (i + 1) % n) for k in range(len(rows) - 1) for i in range(n)]
-        m.add(W, G, mat, None, [[(0.004 + 0.004 * (j % 2), 0.004 + 0.004 * (j // 2)) for j in range(4)]] * len(G), jitter=0, nrm=[Q[list(g)] for g in G])
+        m.add(W, G, mat, col, [[(0.004 + 0.004 * (j % 2), 0.004 + 0.004 * (j // 2)) for j in range(4)]] * len(G), jitter=0, nrm=[Q[list(g)] for g in G])
 
-    band([(0, -base, 0), (0, base, 0)], "body")
+    band([(0, -base, 0), (0, base, 0)], "body", tint)
     band([(-0.002, (0, -RIM_R, 0), -1), (RIM_R, (0, 0, 0), 0), (-0.002, (0, RIM_R, 0), 1)], "rim")
 
 
@@ -278,9 +280,30 @@ def body(name):
             outline = max(loops(g, 0, 0.0022), key=len)
             holes = [r for r in loops(d, 0, 0.002) if np.hypot(*r.T).max() < 0.36]
             shell(m, name, [outline] + holes + loops(d, 0.02, 0.0025), H, np.where(g > 0, np.minimum(d, g), g), outline, 640, [(r, "#4f6a66") for r in holes])
+        elif name in ("opencode", "cursor"):
+            tray(m, name, logo, full)
         else:
             gem(m, sdf(logo) + 0.062)
     return m
+
+
+def tray(m, name, logo, full):
+    """Solid outline with the opening of the logo closed by a recessed flat face."""
+    c = dict(
+        # the frame is a little slimmer than in the logo, so that both eyes fit on the panel
+        opencode=dict(corner=0.045, grow=0.026, h=0.185, r=0.034, floor=0.152, body=None, face="#34343c"),
+        # step of 26 mm around the pointer, both faces flat: calm behind the eyes
+        cursor=dict(corner=0.03, grow=0.0, h=0.18, r=0.03, floor=0.154, body="#74767c", face=None))[name]
+    g = sdf(sdf(full) > c["corner"]) + c["corner"]          # rounded corners
+    hole = sdf(full & ~logo) + c["grow"]
+    k = min(0.012, c["corner"])
+    hole = sdf(sdf(hole > 0) > k) + k
+    d = np.minimum(g, -hole)
+    m.floor_y = c["floor"]
+    H = soften(np.maximum(rounded(d, c["h"], c["r"]), m.floor_y), d, 1.5, 0.01)
+    outline = max(loops(g, 0, 0.0012), key=len)
+    ring = max(loops(-hole, 0, 0.0012), key=len)
+    shell(m, name, [outline, ring] + loops(d, c["r"] * 0.3, 0.0015) + loops(d, c["r"], 0.0015), H, d, outline, 560, [(ring, c["face"])], c["body"])
 
 
 def gem(m, d):

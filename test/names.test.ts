@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { mapHook } from '../src/hooks/map.ts';
 import { sessionLinks, threadTitles } from '../src/server/t3-titles.ts';
 import { pickName } from '../src/shared/names.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'agent-office-names-'));
+afterEach(() => vi.unstubAllEnvs());
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 describe('names', () => {
@@ -65,5 +66,19 @@ describe('T3 Code titles', () => {
     writeFileSync(broken, 'not a database');
     expect((await threadTitles(['a'], broken)).size).toBe(0);
     expect((await threadTitles(['a'], join(folder, 'missing.sqlite'))).size).toBe(0);
+  });
+
+  it('honours T3CODE_HOME when reading titles and session links', async () => {
+    const t3 = join(folder, 'custom-t3');
+    mkdirSync(join(t3, 'userdata'), { recursive: true });
+    const db = new DatabaseSync(join(t3, 'userdata', 'statev2.sqlite'));
+    db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT);
+      CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, driver TEXT, updated_at TEXT, payload_json TEXT);
+      INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'From T3CODE_HOME', NULL, '{}');
+      INSERT INTO orchestration_v2_projection_provider_threads VALUES ('t1', 'claudeAgent', '2026-01-02', '{"nativeThreadRef":{"nativeId":"sess-home"}}');`);
+    db.close();
+    vi.stubEnv('T3CODE_HOME', t3);
+    expect([...await threadTitles(['t1'])]).toEqual([['t1', 'From T3CODE_HOME']]);
+    expect([...(await sessionLinks(new Date('2026-01-01'))).values()]).toEqual([{ thread: 't1' }]);
   });
 });

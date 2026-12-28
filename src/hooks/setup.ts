@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { isDirectory } from '../server/config.ts';
 import { TOOLS, type Tool } from './map.ts';
+import { opencodeDir, opencodePlugin, opencodePluginFile } from './opencode.ts';
 
 /** Passed to the hook (which ignores it) so our entries can be recognised, even after the repo moved. */
 const MARKER = '--agent-office-hook';
@@ -33,6 +34,8 @@ interface Target {
   events: Record<string, string | null>;
   handler: (event: string) => Json;
   next: string;
+  /** A tool that takes a plugin file of ours instead of entries in its config. */
+  plugin?: () => string;
 }
 
 const events = (names: string, matcher: string | null = null): Record<string, string | null> =>
@@ -46,6 +49,7 @@ const antigravityCommand = (): string => hookCommand('antigravity') + (process.p
 
 const claudeDir = (): string => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 const codexDir = (): string => process.env.CODEX_HOME || join(homedir(), '.codex');
+const cursorDir = (): string => join(homedir(), '.cursor');
 const gemini = (...parts: string[]): string => join(homedir(), '.gemini', ...parts);
 
 const entries = (dir: string): string[] => {
@@ -102,6 +106,22 @@ const TARGETS: Record<Tool, Target> = {
     handler: () => command('gemini-cli', { name: GROUP, timeout: 5000 }),
     next: 'Restart Gemini CLI and check /hooks. `hooksConfig.enabled: false` disables hooks.',
   },
+  opencode: {
+    dirs: () => [opencodeDir()],
+    files: () => [opencodePluginFile()],
+    events: {},
+    handler: () => ({}),
+    plugin: () => opencodePlugin(MARKER, hookScript()),
+    next: 'Restart OpenCode and its background server (`opencode service restart`).',
+  },
+  cursor: {
+    dirs: () => [cursorDir()],
+    files: () => [join(cursorDir(), 'hooks.json')],
+    // No hook that gates an action: those must answer allow or deny, and approvals are the user's.
+    events: events('sessionStart beforeSubmitPrompt postToolUse postToolUseFailure afterFileEdit stop sessionEnd'),
+    handler: () => command('cursor', { timeout: 5 }),
+    next: 'Restart Cursor and check Settings > Hooks.',
+  },
 };
 
 const isOurs = (handler: unknown): boolean =>
@@ -146,10 +166,13 @@ function edit(tool: Tool, config: Json, install: boolean): Json {
       if (!Array.isArray(entries)) throw new Error(`"${key}.${event}" is not a list`);
       const handler = target.handler(event);
       // Antigravity takes bare handlers for events that are not about a tool.
-      const flat = tool === 'antigravity' && matcher === null;
+      // Cursor knows no other form.
+      const flat = tool === 'cursor' || (tool === 'antigravity' && matcher === null);
       hooks[event] = [...entries, flat ? handler : { ...(matcher === null ? {} : { matcher }), hooks: [handler] }];
     }
     result[key] = hooks;
+    // Cursor requires it; a file that has hooks already has it.
+    if (tool === 'cursor' && !Object.keys(config).length) result.version = 1;
   } else if (removed && !Object.keys(hooks).length) {
     delete result[key];
   }
@@ -194,8 +217,27 @@ function writeAtomic(file: string, content: string | Buffer): void {
   }
 }
 
+/** Writes or removes our plugin file. A file of that name without our marker is someone else's. */
+function changePlugin(source: string, file: string, install: boolean): string | undefined {
+  const text = read(file);
+  if (text !== undefined && !text.includes(MARKER)) {
+    if (install) throw new Error('a file of that name exists that is not ours');
+    return undefined;
+  }
+  if (install) {
+    if (text === source) return undefined;
+    writeAtomic(file, source);
+    return `Added the plugin ${file}`;
+  }
+  if (text === undefined) return undefined;
+  rmSync(file);
+  return `Removed ${file}`;
+}
+
 /** Returns a message, or `undefined` when there was nothing to change. */
 function change(tool: Tool, file: string, install: boolean): string | undefined {
+  const plugin = TARGETS[tool].plugin;
+  if (plugin) return changePlugin(plugin(), file, install);
   const backup = `${file}.agent-office.bak`;
   const text = read(file);
   if (text === undefined && !install) return undefined;
@@ -236,7 +278,8 @@ function change(tool: Tool, file: string, install: boolean): string | undefined 
       return `Removed the hooks from ${file}`;
     }
     // No backup and nothing left: setup created this file.
-    if (original === undefined && !Object.keys(next).length && !lstatSync(file).isSymbolicLink()) {
+    const empty = Object.keys(next).every((key) => tool === 'cursor' && key === 'version');
+    if (original === undefined && empty && !lstatSync(file).isSymbolicLink()) {
       rmSync(file);
       return `Removed ${file}`;
     }
