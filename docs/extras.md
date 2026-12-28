@@ -131,6 +131,7 @@ Words used by the owner: **tag** = the personal name (Ateş, Musab), stays; **na
 - Label: name in bold with the model behind it, below it the title of the task. What it is doing at the moment is in the details card, and in the label when there is no title. Waiting and error texts always win over the title.
 - The title is the T3 Code thread title, read-only from its local database; it follows a renamed thread within seconds. Sessions outside T3 Code have no title.
 - List, details card, day report and trophies use the same name.
+- Git branch: always in the details card; a small branch mark in the label and the list only for another worktree or another branch than the main checkout. Long names lose their middle, the full name is in the tooltip.
 
 ## 16. Settings and a new office, in the left drawer
 

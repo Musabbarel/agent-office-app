@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Musabbarel/agent-office-app?label=release)](https://github.com/Musabbarel/agent-office-app/releases/latest)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-blue)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Linux-informational)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-informational)
 
 English · [Türkçe](README.tr.md)
 
@@ -22,7 +22,7 @@ Claude, Codex and Antigravity work in terminals and chat windows. Once you run a
 
 ## Install
 
-Linux, one command:
+Linux and macOS, one command:
 
 ```sh
 curl -fsSL https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.sh | sh
@@ -35,7 +35,13 @@ The office opens at `http://localhost:4747`. Then:
 
 You need Node.js 22.1 or newer; on Arch and CachyOS it is installed for you. To update later, run `agent-office update`. To remove everything again, run the same command with `| sh -s -- --uninstall` at the end.
 
-Windows and macOS are being worked on.
+On Windows 10 and 11, run this in PowerShell instead (to remove it, see the [guide](docs/guide.md)):
+
+```powershell
+irm https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.ps1 | iex
+```
+
+With Node.js already there, `npx agent-office-app` installs it on any of the three, and `npx agent-office-app demo` only shows it.
 
 ## What you see
 

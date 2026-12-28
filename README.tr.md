@@ -18,7 +18,7 @@ Claude, Codex ve Antigravity terminalde ya da sohbet penceresinde çalışır. B
 
 ## Kurulum
 
-Linux'ta tek komut:
+Linux ve macOS'ta tek komut:
 
 ```sh
 curl -fsSL https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.sh | sh
@@ -31,7 +31,13 @@ Ofis `http://localhost:4747` adresinde açılır. Sonra:
 
 Node.js 22.1 veya yenisi gerekir; Arch ve CachyOS'ta kendiliğinden kurulur. Güncellemek için `agent-office update` çalıştır. Kaldırmak için aynı komutun sonunu `| sh -s -- --uninstall` yap.
 
-Windows ve macOS sürümleri üzerinde çalışıyoruz.
+Windows 10 ve 11'de bunun yerine PowerShell'de şunu çalıştır (kaldırmak için [kılavuza](docs/guide.md) bak):
+
+```powershell
+irm https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.ps1 | iex
+```
+
+Node.js zaten varsa `npx agent-office-app` üçünde de kurar; `npx agent-office-app demo` yalnızca gösterir.
 
 ## Ofiste ne görürsün?
 

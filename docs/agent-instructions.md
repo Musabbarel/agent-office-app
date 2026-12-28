@@ -41,6 +41,8 @@ If you create `.agent-office`, also create `.agent-office/.gitignore` containing
   your parent), waiting_for_user (you need the user), done, error.
 - Write it when you start, when `state` changes, and before you wait for the user. Skip repeats.
 - Write atomically: write `<id>.json.tmp`, then rename it to `<id>.json`. `updated_at` is the current UTC time.
+- `branch` (optional, at most 100 characters): the git branch your folder is on, or the short commit when HEAD is
+  detached. Update it when it changes; leave it out without a repository.
 - `activity`: a few words. Never put secrets, commands, prompts or file contents in it.
 - Set `done` when the task is finished and when the session ends, and add `"finished_at"` with the current UTC time.
   Do not delete your file: the office shows you finished for a moment, idle for 25 minutes (5 at your desk, 20 in the lobby), then at home.

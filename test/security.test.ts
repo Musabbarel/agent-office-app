@@ -3,7 +3,7 @@ import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_proces
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -17,7 +17,7 @@ import { DocumentTracker } from '../src/server/documents.ts';
 import { ProjectLog } from '../src/server/history.ts';
 import { People } from '../src/server/people.ts';
 import { startServer, type OfficeServer } from '../src/server/server.ts';
-import { legacyServer, peerVerdict, stateFile, trustedServer } from '../src/server/trust.ts';
+import { darwinPeerPid, legacyServer, peerVerdict, stateFile, trustedServer } from '../src/server/trust.ts';
 import { agentStatusSchema } from '../src/shared/schema.ts';
 import { agent, put, tempDir } from './helpers.ts';
 
@@ -35,6 +35,7 @@ beforeEach(() => {
   base = tempDir();
   vi.stubEnv('AGENT_OFFICE_HOME', join(base, '.agent-office'));
   vi.stubEnv('HOME', join(base, 'user'));
+  vi.stubEnv('USERPROFILE', join(base, 'user'));
   vi.stubEnv('T3CODE_THREAD_ID', '');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -107,8 +108,27 @@ describe('1: which server the command line trusts', () => {
   });
 
   it('trusts a server that proves the token in its private state file', async () => {
+    if (process.platform === 'win32') {
+      // Even if the parent folder is readable by Everyone, the state file's own ACL must strip inherited grants.
+      mkdirSync(join(base, '.agent-office'), { recursive: true });
+      expect(spawnSync('icacls', [join(base, '.agent-office'), '/grant', '*S-1-1-0:(OI)(CI)(RX)'], { windowsHide: true }).status).toBe(0);
+    }
     const port = await start();
-    expect(statSync(stateFile(port)).mode & 0o777).toBe(0o600);
+    if (process.platform === 'win32') {
+      // Windows has no POSIX mode bits; verify the NTFS DACL SDDL is protected and grants only SYSTEM, Administrators and the owner.
+      const aclFile = join(base, 'state.acl');
+      const saved = spawnSync('icacls', [stateFile(port), '/save', aclFile], { encoding: 'utf8', windowsHide: true });
+      expect(saved.status, saved.stdout + saved.stderr).toBe(0);
+      const sddl = readFileSync(aclFile, 'utf16le');
+      const who = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true }).stdout;
+      const mySid = /"(S-1-5-[\d-]+)"/.exec(who)?.[1];
+      expect(mySid).toBeTruthy();
+      const trustees = [...sddl.matchAll(/\([^()]*;([^;()]+)\)/g)].map((m) => (m[1] === 'LA' && mySid!.endsWith('-500') ? mySid! : m[1]!));
+      expect(sddl).toContain('D:P');
+      expect(new Set(trustees)).toEqual(new Set(['SY', 'BA', mySid!]));
+    } else {
+      expect(statSync(stateFile(port)).mode & 0o777).toBe(0o600);
+    }
     expect(await trustedServer(port)).toBe(process.pid);
     await server!.close();
     server = undefined;
@@ -132,7 +152,8 @@ server.listen(0, '127.0.0.1', () => console.log(server.address().port));`);
   }, 30_000);
 });
 
-describe.skipIf(!linux)('2: other users of the computer', () => {
+// Windows provides no fast, UAC-safe system tool to check the owner of a localhost TCP peer (see README).
+describe.skipIf(process.platform === 'win32')('2: other users of the computer', () => {
   it('is refused a connection that is not the owner’s', async () => {
     const port = await start(process.getuid!() + 1);
     // Root may always connect.
@@ -159,6 +180,14 @@ describe.skipIf(!linux)('2: other users of the computer', () => {
     expect(verdict({ uid: 0, inode: '0', state: '06' })).toBe(false);
     expect(verdict({ port: 5001 })).toBeUndefined();
     expect(verdict({ address: '0200007F' })).toBeUndefined();
+
+    const modern = 'tcp4 0 0 127.0.0.1.5000 127.0.0.1.4747 ESTABLISHED Google Chrome:4321';
+    const older = 'tcp4 0 0 127.0.0.1.5000 127.0.0.1.4747 ESTABLISHED 408300 146988 4321 0';
+    const closed = 'tcp4 0 0 127.0.0.1.5000 127.0.0.1.4747 TIME_WAIT :0';
+    expect(darwinPeerPid(modern, '127.0.0.1', 5000, 4747)).toBe(4321);
+    expect(darwinPeerPid(older, '::ffff:127.0.0.1', 5000, 4747)).toBe(4321);
+    expect(darwinPeerPid(closed, '127.0.0.1', 5000, 4747)).toBe(0);
+    expect(darwinPeerPid(modern, '127.0.0.1', 5001, 4747)).toBeUndefined();
   });
 });
 
@@ -348,7 +377,8 @@ describe.skipIf(process.platform === 'win32')('9: who can read our files', () =>
   });
 });
 
-describe.skipIf(!linux)('10: the installer', () => {
+// install.sh is the POSIX installer for Linux and macOS; Windows uses install.ps1.
+describe.skipIf(process.platform === 'win32')('10: the installer', () => {
   it('refuses to unpack as root', () => {
     put(join(base, 'stub'), 'id', '#!/bin/sh\necho 0\n');
     chmodSync(join(base, 'stub', 'id'), 0o755);
@@ -392,7 +422,7 @@ describe('a friend’s first run', () => {
 
   it('says that Node is too old', () => {
     put(base, 'old.mjs', "Object.defineProperty(process.versions, 'node', { value: '20.18.0' });");
-    const result = cli('--import', join(base, 'old.mjs'), MAIN, 'setup');
+    const result = cli('--import', pathToFileURL(join(base, 'old.mjs')).href, MAIN, 'setup');
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('22.1 or newer');
   });

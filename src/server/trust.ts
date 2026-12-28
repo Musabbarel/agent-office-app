@@ -1,9 +1,10 @@
-// Whom the server answers, and which server the command line may trust (docs: Linux; elsewhere the
-// system offers no way to ask, and it behaves as if everybody were the owner).
+// Whom the server answers, and which server the command line may trust (Linux and macOS; on Windows the
+// system offers no cheap, UAC-safe way to ask who owns a localhost socket, so every local account can read).
+import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Socket } from 'node:net';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { configDir, privateDir } from './config.ts';
 import { listeningSockets, tcpRows, type TcpRow } from './local.ts';
 
@@ -14,12 +15,42 @@ export const stateFile = (port: number): string => join(configDir(), `server-${p
 export const proofOf = (token: string, nonce: string, port: number, pid: number): string =>
   createHmac('sha256', token).update(`${nonce}:${port}:${pid}`).digest('hex');
 
+let cachedSid: string | undefined;
+const tightenedDirs = new Set<string>();
+
+function windowsSid(): string {
+  if (cachedSid) return cachedSid;
+  const out = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+  const sid = out.status === 0 ? /"(S-1-5-[\d-]+)"/.exec(out.stdout)?.[1] : undefined;
+  if (!sid) throw new Error('Could not determine the current Windows user SID');
+  return (cachedSid = sid);
+}
+
+/** Strips inherited grants so only SYSTEM, Administrators and the current user can read `path`. */
+export function restrictWindowsAcl(path: string, directory = false): void {
+  const sid = windowsSid();
+  const rights = directory ? '(OI)(CI)(F)' : '(F)';
+  const res = spawnSync(
+    'icacls',
+    [path, '/inheritance:r', '/grant:r', `*S-1-5-18:${rights}`, `*S-1-5-32-544:${rights}`, `*${sid}:${rights}`],
+    { stdio: 'ignore', timeout: 5000, windowsHide: true },
+  );
+  if (res.status !== 0) throw new Error(`Could not restrict permissions on ${path}`);
+}
+
 export function writeState(port: number): string {
   const token = randomBytes(32).toString('hex');
-  privateDir(configDir());
+  const dir = configDir();
+  const created = privateDir(dir);
+  // As privateDir: an existing folder is tightened only if it is ours by name. The file gets its own ACL anyway.
+  if (process.platform === 'win32' && (created !== undefined || basename(dir) === '.agent-office') && !tightenedDirs.has(dir)) {
+    restrictWindowsAcl(dir, true);
+    tightenedDirs.add(dir);
+  }
   const temp = `${stateFile(port)}.${process.pid}.tmp`;
   rmSync(temp, { force: true });
   writeFileSync(temp, `${JSON.stringify({ pid: process.pid, port, token })}\n`, { flag: 'wx', mode: 0o600 });
+  if (process.platform === 'win32') restrictWindowsAcl(temp);
   renameSync(temp, stateFile(port));
   return token;
 }
@@ -48,13 +79,28 @@ export async function askHealth(port: number, nonce?: string): Promise<{ pid: un
   }
 }
 
+function psUid(pid: number): number | undefined {
+  const out = spawnSync('/bin/ps', ['-o', 'uid=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 });
+  if (out.status !== 0) return undefined;
+  const uid = Number.parseInt(out.stdout.trim(), 10);
+  return Number.isInteger(uid) ? uid : undefined;
+}
+
 /** A process id that is safe to signal: one process, never a group, and ours. */
 function ownPid(pid: unknown): pid is number {
   // `kill` with 0 or -1 would reach every process of the user.
   if (!Number.isInteger(pid) || (pid as number) <= 1) return false;
-  if (process.platform !== 'linux') return true;
+  if (process.platform === 'linux') {
+    try {
+      return statSync(`/proc/${pid}`).uid === process.getuid!();
+    } catch {
+      return false;
+    }
+  }
+  if (process.platform === 'darwin') return psUid(pid as number) === process.getuid!();
   try {
-    return statSync(`/proc/${pid}`).uid === process.getuid!();
+    process.kill(pid as number, 0);
+    return true;
   } catch {
     return false;
   }
@@ -125,6 +171,25 @@ export function peerVerdict(rows: TcpRow[], address: string, port: number, serve
   return row.inode !== '0' && row.state !== '06' && (row.uid === uid || row.uid === 0);
 }
 
+/** Client PID from macOS `netstat -anv -p tcp` output: 0 for a closed/unowned row, undefined if absent. */
+export function darwinPeerPid(netstat: string, address: string, port: number, serverPort: number): number | undefined {
+  const clean = address.replace(/^::ffff:/i, '');
+  const local = `${clean}.${port}`;
+  const peer = `${clean.includes(':') ? '::1' : '127.0.0.1'}.${serverPort}`;
+  for (const line of netstat.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 7 || !fields[0]!.startsWith('tcp') || fields[3] !== local || fields[4] !== peer) continue;
+    const state = fields[5]!;
+    if (state === 'TIME_WAIT' || state === 'CLOSED') return 0;
+    // macOS 13+ prints `name:pid` after state (where `name` may contain spaces); older macOS prints numeric rhiwat, shiwat, pid.
+    const rest = fields.slice(6).join(' ');
+    const tagged = /:(\d+)(?:\s|$)/.exec(rest);
+    if (tagged) return Number(tagged[1]);
+    if (fields.length >= 9 && /^\d+$/.test(fields[8]!)) return Number(fields[8]);
+  }
+  return undefined;
+}
+
 let unchecked = false;
 
 /** Asked once per connection. Never locks the owner out: what cannot be looked up is allowed. */
@@ -136,6 +201,17 @@ export function peerAllowed(socket: Socket, serverPort: number, uid = process.ge
       const rows = tcpRows([table]);
       const verdict = rows && peerVerdict(rows, remoteAddress, remotePort, serverPort, uid);
       if (typeof verdict === 'boolean') return verdict;
+    }
+  }
+  if (process.platform === 'darwin' && uid !== undefined && remoteAddress && remotePort) {
+    const out = spawnSync('/usr/sbin/netstat', ['-anv', '-p', 'tcp'], { encoding: 'utf8', timeout: 2000 });
+    if (out.status === 0) {
+      const pid = darwinPeerPid(out.stdout, remoteAddress, remotePort, serverPort);
+      if (pid === 0) return false;
+      if (pid !== undefined) {
+        const owner = psUid(pid);
+        if (owner !== undefined) return owner === uid || owner === 0;
+      }
     }
   }
   if (!unchecked) console.warn('Cannot tell which user a connection comes from: other users of this computer are not kept out.');

@@ -8,7 +8,7 @@ import { type ChoreoAgent, type ChoreoPose, Choreography } from './choreography.
 import { playCritter } from './critter-sounds.ts';
 import { Critters } from './critters.ts';
 import { deskStacks } from './documents.ts';
-import { fillLabel, fillRackLabel, type Label, placeLabels, titleOf } from './labels.ts';
+import { fillLabel, fillRackLabel, type Label, otherBranch, placeLabels, titleOf } from './labels.ts';
 import { deskSpot, sceneOf, shelfOn } from './office-scene.ts';
 import { pieceOf } from '../src/office/catalog.ts';
 import { type Trophy, TROPHIES, type TaskBoard } from '../src/shared/extras.ts';
@@ -59,6 +59,8 @@ export interface OfficeExtras {
   trophies?: readonly Trophy[];
   /** Changes when the logbook does; absent without one. */
   logbook?: string;
+  /** Branch of the project's main checkout, when known. */
+  branch?: string;
 }
 
 /** What a click in the office can ask for. */
@@ -307,7 +309,7 @@ export class Office {
         status: state === 'error' ? 'error' : group === 'home' ? 'idle' : group,
         red,
         flame,
-        content: JSON.stringify([agent.provider, agent.model, agent.name, agent.role, agent.activity, titleOf(agent), state, flame, this.logos]),
+        content: JSON.stringify([agent.provider, agent.model, agent.name, agent.role, agent.activity, titleOf(agent), state, flame, this.logos, otherBranch(agent, this.extras.branch)]),
         priority: group === 'waiting' ? 1 : agent.role === 'lead' ? 2 : 3,
         phase: [...agent.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 60 / 10,
       });
@@ -357,7 +359,7 @@ export class Office {
       if (look.red !== actor.heat) actor.label.element.style.setProperty('--heat', (actor.heat = look.red).toFixed(2));
       if (look.content !== actor.content) {
         actor.content = look.content;
-        fillLabel(actor.label.element, agent, state, look.flame, this.logos);
+        fillLabel(actor.label.element, agent, state, look.flame, this.logos, otherBranch(agent, this.extras.branch));
         actor.label.width = 0;
         this.placed = '';
       }

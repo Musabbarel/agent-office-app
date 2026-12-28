@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Agent Office.
+# Installs Agent Office on Linux and macOS.
 #   curl -fsSL https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.sh | sh
 # Options (with a pipe: `sh -s -- <options>`):
 #   --user        unpack into ~/.local, without sudo, also on Arch
@@ -23,12 +23,26 @@ fetch() {
   die "could not download $1 from $BASE_URL"
 }
 
+check_sha256() {
+  if has sha256sum; then
+    (cd "$2" && sha256sum -c "$1.sha256" >/dev/null 2>&1)
+  else
+    (cd "$2" && shasum -a 256 -c "$1.sha256" >/dev/null 2>&1)
+  fi
+}
+
 # download <file name> <folder>: the file and its checksum, verified
 download() {
   say "Downloading $1"
   fetch "$1" "$2"
-  fetch "$1.sha256" "$2"
-  (cd "$2" && sha256sum -c "$1.sha256" >/dev/null 2>&1) || die "checksum of $1 does not match; nothing was installed"
+  if [ -n "${AGENT_OFFICE_SUMS:-}" ]; then
+    # Set by `agent-office update`: the signed list counts, not the checksum next to the download.
+    awk -v f="$1" 'NF == 2 && $2 == f' "$AGENT_OFFICE_SUMS" >"$2/$1.sha256" || die "could not read $AGENT_OFFICE_SUMS"
+    [ -s "$2/$1.sha256" ] || die "$1 is not in the signed list of this release; nothing was installed"
+  else
+    fetch "$1.sha256" "$2"
+  fi
+  check_sha256 "$1" "$2" || die "checksum of $1 does not match; nothing was installed"
 }
 
 as_root() {
@@ -42,7 +56,11 @@ node_ok() {
 need_node() {
   node_ok && return 0
   say "Agent Office needs Node.js 22.1 or newer$(has node && printf ' (found %s)' "$(node -v)")." >&2
-  say "Get it with your package manager (apt install nodejs, dnf install nodejs), from https://nodejs.org/en/download or with nvm, then run this again." >&2
+  if [ "$(uname -s)" = Darwin ]; then
+    say "Get it with Homebrew (brew install node), from https://nodejs.org/en/download or with nvm, then run this again." >&2
+  else
+    say "Get it with your package manager (apt install nodejs, dnf install nodejs), from https://nodejs.org/en/download or with nvm, then run this again." >&2
+  fi
   exit 1
 }
 
@@ -57,12 +75,13 @@ main() {
       *) die "unknown option: $arg" ;;
     esac
   done
-  [ "$(uname -s)" = Linux ] || die 'this installer supports Linux only'
+  os=$(uname -s)
+  [ "$os" = Linux ] || [ "$os" = Darwin ] || die 'this installer supports Linux and macOS only'
   [ -n "${HOME:-}" ] || die 'HOME is not set'
   dest=${XDG_DATA_HOME:-$HOME/.local/share}/agent-office
   link=$HOME/.local/bin/agent-office
   arch=0
-  if [ "$user" = 0 ] && has pacman; then arch=1; fi
+  if [ "$os" = Linux ] && [ "$user" = 0 ] && has pacman; then arch=1; fi
 
   if [ "$uninstall" = 1 ]; then
     if [ -x "$dest/dist/cli/main.js" ]; then
@@ -70,7 +89,7 @@ main() {
       rm -rf "$dest"
       if [ -L "$link" ]; then rm -f "$link"; fi
       say "Removed $dest"
-    elif has pacman && pacman -Qq agent-office >/dev/null 2>&1; then
+    elif [ "$os" = Linux ] && has pacman && pacman -Qq agent-office >/dev/null 2>&1; then
       # The package removes the hooks of the user who runs sudo.
       as_root pacman -R --noconfirm agent-office
     else
@@ -82,10 +101,10 @@ main() {
   # As root the archive would land in root's home or leave root's files in yours.
   if [ "$arch" = 0 ] && [ "$(id -u)" = 0 ]; then die 'run this as your own user, without sudo'; fi
   has curl || die 'curl is needed'
-  has sha256sum || die 'sha256sum is needed'
+  has sha256sum || has shasum || die 'sha256sum or shasum is needed'
   if [ "$arch" = 0 ]; then need_node; has tar || die 'tar is needed'; fi
 
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d 2>/dev/null || mktemp -d -t agent-office)
   trap 'rm -rf "$tmp"' EXIT
   fetch latest.txt "$tmp"
   version=$(cat "$tmp/latest.txt")

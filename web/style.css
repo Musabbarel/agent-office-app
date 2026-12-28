@@ -85,6 +85,11 @@ body.right-open #controls { right: calc(var(--side) + var(--gap)); }
 .label::after { content: ""; position: absolute; top: 100%; left: 50%; translate: -50% 0; border: 5px solid transparent; border-top-color: var(--fill); border-bottom: 0; }
 .label .text { display: flex; flex-direction: column; min-width: 0; }
 .label .title { display: flex; align-items: center; gap: 4px; }
+.label .line { display: flex; gap: 6px; min-width: 0; }
+.branch { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.branch .i { width: 12px; height: 12px; flex: none; }
+.label .branch { flex: none; color: #c3d8ff; }
+.label .doing { min-width: 0; }
 .label b, .label .doing { overflow: hidden; text-overflow: ellipsis; }
 .label b { font-weight: 700; }
 .label .doing, .label .model { color: #e3e6eb; }
@@ -230,7 +235,7 @@ img.logo.openai, img.logo.opencode, img.logo.cursor { background: #fff; padding:
 .agents .name, .agents .doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agents .name { font-weight: 600; }
 .agents .name .model { font-weight: 400; font-size: var(--s); color: var(--muted); }
-.agents .doing { grid-column: 2 / -1; color: var(--muted); font-size: var(--s); }
+.agents .doing, .agents .on { grid-column: 2 / -1; color: var(--muted); font-size: var(--s); }
 .state { display: flex; align-items: center; gap: 6px; font-size: var(--s); color: var(--muted); white-space: nowrap; }
 .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .state[data-group="idle"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }

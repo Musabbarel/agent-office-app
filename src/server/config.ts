@@ -137,24 +137,59 @@ export function listProjects(config: Config = loadConfig()): ProjectInfo[] {
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-/** The main checkout of the git worktree that contains `folder`, once git's own record points back to it. */
-function mainCheckout(folder: string): string | undefined {
+/** The nearest `.git` at or above `folder` and the folder that holds its HEAD: `.git` itself, or where a `.git` file points. */
+function gitDir(folder: string): { link: string; dir: string } | undefined {
   for (let at = folder; ; at = dirname(at)) {
     const link = join(at, '.git');
     if (existsSync(link)) {
+      if (isDirectory(link)) return { link, dir: link };
       try {
-        const gitdir = resolve(at, /^gitdir: (.+)$/m.exec(readRegular(link, 4096))![1]!);
-        if (basename(dirname(gitdir)) !== 'worktrees') return undefined;
-        const back = readRegular(join(gitdir, 'gitdir'), 4096).trim();
-        return realPath(resolve(gitdir, back)) === realPath(link) ? dirname(resolve(gitdir, '..', '..')) : undefined;
+        return { link, dir: resolve(at, /^gitdir: (.+?)\s*$/m.exec(readRegular(link, 4096))![1]!) };
       } catch {
-        // An ordinary repository has a folder here.
         return undefined;
       }
     }
     if (dirname(at) === at) return undefined;
   }
 }
+
+/** Git keeps the records of linked worktrees in `.git/worktrees/`; a submodule's live elsewhere. */
+const isLinked = (dir: string): boolean => basename(dirname(dir)) === 'worktrees';
+
+/** The main checkout of the git worktree that contains `folder`, once git's own record points back to it. */
+function mainCheckout(folder: string): string | undefined {
+  const git = gitDir(folder);
+  if (!git || git.link === git.dir || !isLinked(git.dir)) return undefined;
+  try {
+    const back = readRegular(join(git.dir, 'gitdir'), 4096).trim();
+    return realPath(resolve(git.dir, back)) === realPath(git.link) ? dirname(resolve(git.dir, '..', '..')) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The branch checked out around `folder` (a detached HEAD: its short commit), and whether that is a linked
+ * worktree. Reads HEAD itself, as hooks must not start git. Empty without a repository or with an odd one.
+ */
+export function gitHead(folder: string): { branch?: string; worktree?: true } {
+  const git = gitDir(folder);
+  if (!git) return {};
+  try {
+    const head = readRegular(join(git.dir, 'HEAD'), 4096).trim();
+    const ref = /^ref: refs\/heads\/(.+)$/.exec(head)?.[1];
+    const name = ref ?? /^([0-9a-f]{7})(?:[0-9a-f]{33}|[0-9a-f]{57})$/.exec(head)?.[1] ?? '';
+    const branch = name.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 100);
+    // Repositories with the reftable format keep this placeholder in HEAD.
+    if (!branch || branch === '.invalid') return {};
+    return { branch, ...(isLinked(git.dir) && { worktree: true as const }) };
+  } catch {
+    return {};
+  }
+}
+
+/** The branch of the project's main checkout, to tell which agents work elsewhere. */
+export const mainBranch = (project: string): string | undefined => gitHead(mainCheckout(project) ?? project).branch;
 
 /**
  * The registered project containing `cwd` (longest match), else the one its git worktree belongs to.

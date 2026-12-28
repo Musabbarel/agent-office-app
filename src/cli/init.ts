@@ -8,12 +8,20 @@ import { foundTools, hasHooks, hookFiles, setupHooks } from '../hooks/setup.ts';
 import { TOOLS, type Tool } from '../hooks/map.ts';
 import { configDir, isDirectory, loadConfig, privateDir, realPath, saveConfig } from '../server/config.ts';
 import { REPO_DIR } from '../server/server.ts';
-import { readRecord, recordFile, SERVICE, systemctl, UNIT_MARKER, unitFile, type InitRecord } from './service.ts';
+import {
+  disableService,
+  enableService,
+  isOurServiceFile,
+  noServiceName,
+  planService,
+  readRecord,
+  recordFile,
+  reloadService,
+  type InitRecord,
+  type ServicePlan,
+} from './service.ts';
 import { shell, wrapperHere } from './shell.ts';
 
-const PACKAGED_UNIT = `/usr/lib/systemd/user/${SERVICE}`;
-
-const userUnit = (): string => join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'systemd', 'user', SERVICE);
 const read = (file: string): string | undefined => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
 
 /** `dir` and those of its parents that do not exist yet. */
@@ -21,18 +29,13 @@ function missing(dir: string): string[] {
   return existsSync(dir) ? [] : [dir, ...missing(dirname(dir))];
 }
 
-/** Where the unit comes from: the package's own, or one written for this user. */
-function planUnit(): { file: string; content?: string } | undefined {
+function planUnit(): ServicePlan | undefined {
   // The service does not see the shell's environment, so what moves our files or the tools' is written into it.
   const environment = Object.fromEntries(
     ['AGENT_OFFICE_HOME'].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
   );
-  if (REPO_DIR === '/usr/lib/agent-office/' && !Object.keys(environment).length && existsSync(PACKAGED_UNIT)) return { file: PACKAGED_UNIT };
-  const file = userUnit();
-  const existing = read(file);
-  if (existing !== undefined && !existing.startsWith(UNIT_MARKER)) return undefined;
   const main = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './main.ts' : './main.js', import.meta.url));
-  return { file, content: unitFile([process.execPath, main, 'start'], environment) };
+  return planService([process.execPath, main, 'start'], environment);
 }
 
 interface Actions {
@@ -47,14 +50,15 @@ export async function init({ dryRun, open, stop }: Actions & { open: () => Promi
   const added = tools.filter((tool) => !hasHooks(tool));
   const projects = join(homedir(), '.t3', 'projects');
   const addRoot = isDirectory(projects) && !config.roots.some((root) => realPath(root) === realPath(projects));
-  const unit = systemctl('show-environment') ? planUnit() : undefined;
+  const unit = planUnit();
+  const serviceKind = noServiceName();
 
   if (dryRun) {
     console.log('Nothing is changed (--dry-run). `agent-office init` would:');
     for (const tool of tools) console.log(`  set up ${tool} hooks in ${hookFiles(tool).join(', ')}`);
     if (!tools.length) console.log('  set up no hooks: no supported tool found');
     if (addRoot) console.log(`  add ${projects} as a project root`);
-    console.log(unit ? `  enable and start the user service (${unit.file})` : '  start the server in the background (no systemd user service)');
+    console.log(unit ? `  enable and start the user service (${unit.label})` : `  start the server in the background (no ${serviceKind})`);
     console.log('  open the office');
     return;
   }
@@ -102,10 +106,14 @@ export async function init({ dryRun, open, stop }: Actions & { open: () => Promi
       save();
       console.log(`Wrote ${unit.file}`);
     }
-    record.service = systemctl('daemon-reload') && systemctl('enable') && systemctl('restart');
+    record.service = enableService(unit);
+    if (!record.service && unit.content !== undefined && isOurServiceFile(read(unit.file))) {
+      rmSync(unit.file, { force: true });
+      delete record.unit;
+    }
     save();
     console.log(record.service ? 'Enabled and started the user service agent-office.' : 'The user service did not start; starting in the background instead.');
-  } else console.log('No systemd user service here: the server runs in the background until you log out. `agent-office open` starts it again.');
+  } else console.log(`No ${serviceKind} here: the server runs in the background until you log out. \`agent-office open\` starts it again.`);
   save();
   await open();
 
@@ -137,12 +145,12 @@ export async function deinit({ dryRun, purge, stop }: Actions & { purge: boolean
     return;
   }
 
-  if (record?.service) systemctl('disable', '--now');
+  if (record?.service) disableService();
   // A config file that became invalid must not keep the hooks from being removed.
   await stop().catch((error: Error) => console.log(error.message));
-  if (record?.unit && read(record.unit)?.startsWith(UNIT_MARKER)) {
+  if (record?.unit && isOurServiceFile(read(record.unit))) {
     rmSync(record.unit);
-    systemctl('daemon-reload');
+    reloadService();
     console.log(`Removed ${record.unit}`);
   }
   if (tools.length) {

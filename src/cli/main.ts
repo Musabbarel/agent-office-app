@@ -11,8 +11,9 @@ import { REPO_DIR, startServer, WEB_DIR } from '../server/server.ts';
 import { askHealth, legacyServer, trustedServer } from '../server/trust.ts';
 import { demo } from './demo.ts';
 import { deinit, init } from './init.ts';
+import { installFolder, NPM_NAME, npxInstall } from './npx.ts';
 import { openBrowser } from './browser.ts';
-import { serviceInUse, systemctl } from './service.ts';
+import { serviceInUse, serviceLogHint, startService, stopService } from './service.ts';
 import { launchesT3App, shell } from './shell.ts';
 import { update } from './update.ts';
 
@@ -120,7 +121,7 @@ async function open(_args: string[], flags: Flags): Promise<void> {
     privateDir(configDir());
     const logFile = join(configDir(), 'server.log');
     // The service runs on the configured port, so another --port is served by a process of its own.
-    const byService = serviceInUse() && port === loadConfig().port && systemctl('start');
+    const byService = serviceInUse() && port === loadConfig().port && startService();
     let exited = 0;
     if (!byService) {
       const log = openSync(logFile, 'a', 0o600);
@@ -136,7 +137,7 @@ async function open(_args: string[], flags: Flags): Promise<void> {
     const deadline = Date.now() + 15_000;
     while (!(await trustedServer(port))) {
       // Our child may exit because another `open` won the race, so allow that server a moment.
-      if (Date.now() > deadline || (exited && Date.now() - exited > 2000)) fail(`The server did not start. See ${byService ? 'journalctl --user -u agent-office' : logFile}`);
+      if (Date.now() > deadline || (exited && Date.now() - exited > 2000)) fail(`The server did not start. See ${byService ? serviceLogHint(logFile) : logFile}`);
       await sleep(100);
     }
   }
@@ -149,7 +150,7 @@ async function stop(_args: string[], flags: Flags): Promise<void> {
   const pid = await running(port);
   const foreign = !pid && !!(await askHealth(port));
   // Also stops a service that is still starting or waiting to restart.
-  if (serviceInUse() && port === loadConfig().port) systemctl('stop');
+  if (serviceInUse() && port === loadConfig().port) stopService();
   if (foreign) return console.log(`The server on port ${port} cannot be shown to be yours, so it was not stopped.`);
   if (!pid) return console.log(`Agent Office is not running on port ${port}.`);
   // Unless the service has already ended it.
@@ -227,6 +228,14 @@ async function stopIfRunning(flags: Flags): Promise<void> {
   if (await running(portFrom(flags))) await stop([], flags);
 }
 
+/** The npm package: without a command it installs itself, and other commands go to the installed copy. */
+function npx(argv: string[], command: string | undefined, flags: Flags): void {
+  if (!command) return npxInstall({ from: REPO_DIR, noBrowser: !!flags['no-browser'], dryRun: !!flags['dry-run'] });
+  const main = join(installFolder(), 'dist', 'cli', 'main.js');
+  if (!existsSync(main)) fail(`Agent Office is not installed yet. Run \`npx ${NPM_NAME}\` first, or \`npx ${NPM_NAME} demo\` to only look.`);
+  process.exitCode = spawnSync(process.execPath, [main, ...argv], { stdio: 'inherit' }).status ?? 1;
+}
+
 // New commands go here and in HELP.
 const COMMANDS: Record<string, (args: string[], flags: Flags) => unknown> = {
   start,
@@ -272,15 +281,20 @@ async function run(argv: string[]): Promise<void> {
       help: { type: 'boolean', short: 'h' },
     },
   });
-  if (values.version) return console.log(JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8')).version);
-  const [name = 'help', ...args] = positionals;
+  const manifest = JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8'));
+  if (values.version) return console.log(manifest.version);
+  const fromNpm = manifest.name === NPM_NAME;
+  const [name = fromNpm && !values.help ? '' : 'help', ...args] = positionals;
+  const forwarded = fromNpm && !values.help && !['help', 'demo'].includes(name);
+  if (fromNpm && !forwarded && name === 'help') console.log(`npx ${NPM_NAME}            Install Agent Office and set it up\nnpx ${NPM_NAME} demo       Look first, without installing\n\nAfter installing:\n`);
   const command = COMMANDS[values.help ? 'help' : name];
-  if (!command) fail(`Unknown command: ${name}\n\n${HELP}`);
+  if (name && !command) fail(`Unknown command: ${name}\n\n${HELP}`);
   // Older Node starts this file but not the hooks, which would then fail without a word. Removing still works.
   const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
-  if (['init', 'setup', 'start', 'open', 'demo'].includes(name) && (major < 22 || (major === 22 && minor < 1))) {
+  if (['', 'init', 'setup', 'start', 'open', 'demo'].includes(name) && (major < 22 || (major === 22 && minor < 1))) {
     fail(`Agent Office needs Node.js 22.1 or newer, but ${process.execPath} is ${process.versions.node}. With nvm or similar, switch to a newer one (or to the system's) and run this again.`);
   }
+  if (forwarded) return npx(argv, name, values);
   await command!(args, values);
 }
 

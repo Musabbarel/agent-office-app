@@ -2,7 +2,7 @@ import type { LocalServer, OfficeDocument, ProjectInfo, SnapshotAgent } from '..
 import { teamOf, MAIN_TEAM } from '../src/shared/schema.ts';
 import { STATES, type StateGroup } from '../src/shared/states.ts';
 import { modelName, relativeTime } from './format.ts';
-import { icon, logo, nameAndModel, taskLine, titleOf } from './labels.ts';
+import { branchMark, icon, logo, nameAndModel, otherBranch, shortBranch, taskLine, titleOf } from './labels.ts';
 import type { Visible } from './visible.ts';
 
 export const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -164,13 +164,13 @@ function agentRow(agent: SnapshotAgent, onSelect: (id: string) => void): Row {
   const button = el('button');
   button.type = 'button';
   button.onclick = () => onSelect(agent.id);
-  button.append(el('span'), el('span', 'name'), el('span', 'state'), el('span', 'doing'));
+  button.append(el('span'), el('span', 'name'), el('span', 'state'), el('span', 'doing'), el('span', 'on'));
   li.append(button);
   agentRows.set(agent.id, (row = { li, button, mark: '' }));
   return row;
 }
 
-export function renderList(agents: Visible[], logos: string[], selected: string | null, onSelect: (id: string) => void): void {
+export function renderList(agents: Visible[], logos: string[], selected: string | null, onSelect: (id: string) => void, main?: string): void {
   const present: HTMLElement[] = [];
   const away: HTMLElement[] = [];
   for (const [{ agent, state }, depth] of tree(agents)) {
@@ -180,7 +180,7 @@ export function renderList(agents: Visible[], logos: string[], selected: string 
       row.mark = mark;
       row.button.firstElementChild!.replaceWith(logo(agent.provider, logos));
     }
-    const [, name, badge, doing] = row.button.children as unknown as HTMLElement[];
+    const [, name, badge, doing, on] = row.button.children as unknown as HTMLElement[];
     const parts = nameAndModel(agent);
     if (name!.textContent !== parts.map((p) => p.textContent).join(' ')) name!.replaceChildren(parts[0], ' ', parts[1]);
     const home = STATES[state].group === 'home';
@@ -191,6 +191,12 @@ export function renderList(agents: Visible[], logos: string[], selected: string 
     // The badge already names the state.
     setText(doing!, line === STATES[state].label ? '' : line);
     setHidden(doing!, !doing!.textContent);
+    const branch = otherBranch(agent, main);
+    if (on!.title !== branch) {
+      on!.title = branch;
+      on!.replaceChildren(...(branch ? [branchMark(branch)] : []));
+    }
+    setHidden(on!, !branch);
     setAttr(row.button, 'aria-current', String(agent.id === selected));
     const sub = depth > 0 && !home;
     if (row.li.classList.contains('sub') !== sub) row.li.classList.toggle('sub', sub);
@@ -241,6 +247,7 @@ export function renderDetails(selected: Visible | undefined, agents: Visible[], 
   const team = teamOf(agent);
   const busy = STATES[state].group === 'working' && agent.busy_since ? Date.now() - Date.parse(agent.busy_since) : 0;
   const fields: Record<string, string> = {
+    branch: agent.branch ? shortBranch(agent.branch, 32) : '',
     model: modelName(agent.model),
     tool: TOOLS[agent.tool],
     role: agent.role === 'lead' ? 'Lead' : 'Subagent',
@@ -254,6 +261,7 @@ export function renderDetails(selected: Visible | undefined, agents: Visible[], 
     const value = fields[row.dataset.field!]!;
     setText(row.lastElementChild!, value);
     setHidden(row, !value);
+    if (row.dataset.field === 'branch') setAttr(row.lastElementChild!, 'title', agent.branch ?? '');
   }
   setHidden(byId('report'), agent.role !== 'lead');
 }

@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { findProject, privateDir, readRegular, realPath } from '../server/config.ts';
+import { findProject, gitHead, privateDir, readRegular, realPath } from '../server/config.ts';
 import { DOCUMENT_FILE, isDocumentPath } from '../shared/documents.ts';
 import { CRASHED_REMOVE_AFTER_MS, FORGET_AFTER_MS, HOME_AFTER_MS, TEMP_REMOVE_AFTER_MS } from '../shared/stale.ts';
 import { cursorEvent } from './cursor.ts';
@@ -182,8 +182,9 @@ function apply(tool: Tool, change: Change, event: Record<string, unknown>): void
   const workspaces = Array.isArray(event.workspacePaths) ? event.workspacePaths : [];
   const folders = [event.cwd, ...(tool === 'antigravity' ? workspaces : [])];
   let project;
+  let cwd = '';
   for (const folder of folders) {
-    if (typeof folder === 'string' && folder) project = findProject(folder);
+    if (typeof folder === 'string' && folder) project = findProject((cwd = folder));
     if (project) break;
   }
   if (!project) return;
@@ -198,7 +199,7 @@ function apply(tool: Tool, change: Change, event: Record<string, unknown>): void
     const created = privateDir(office);
     mkdirSync(agents, { recursive: true, mode: 0o700 });
     // Keeps status files out of the project's own repository.
-    if (created === office) writeFileSync(join(office, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
+    if (created !== undefined) writeFileSync(join(office, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
     const file = join(agents, `${change.id}.json`);
     const previous = readJson(file) as { model?: unknown; updated_at?: unknown } | null | undefined;
     if (change.mentioned) {
@@ -210,7 +211,7 @@ function apply(tool: Tool, change: Change, event: Record<string, unknown>): void
     if (tool === 'claude-code' && !change.model && (turnEnd || !previous?.model)) {
       change = { ...change, model: transcriptModel(event, change.parentId !== null) };
     }
-    change = { ...change, thread: process.env.T3CODE_THREAD_ID };
+    change = { ...change, ...gitHead(realPath(cwd)), thread: process.env.T3CODE_THREAD_ID };
     const status = buildStatus(tool, delegated(change, previous, agents) as typeof change, previous, project.name);
     writeStatus(agents, change.id, status);
     if (change.prune) prune(agents);

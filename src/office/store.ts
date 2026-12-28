@@ -87,7 +87,7 @@ export function saveOffice(projectPath: string, office: Office): Office {
   const { folder, file } = officePaths(projectPath);
   readOffice(projectPath);
   // Keeps the office out of the project's own repository.
-  if (privateDir(folder) === folder) writeFileSync(join(folder, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
+  if (privateDir(folder) !== undefined) writeFileSync(join(folder, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
   const saved = officeSchema.parse(office);
   writeAtomic(file, saved);
   return saved;

@@ -17,6 +17,14 @@ export const agentStatusSchema = z.object({
   activity: z.string().max(500).default(''),
   project: z.string().max(200).default(''),
   updated_at: z.iso.datetime({ offset: true }),
+  /** Git branch of the agent's folder; a short commit when HEAD is detached. */
+  branch: z
+    .string()
+    .transform((name) => name.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 100) || undefined)
+    .optional()
+    .catch(undefined),
+  /** The agent's folder is a linked git worktree, not the main checkout. */
+  worktree: z.boolean().optional().catch(undefined),
   /** When the work ended: a finished turn, a stopped subagent or a closed session. New work removes it. */
   finished_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
   /** The T3 Code thread the session belongs to; never sent to the browser. */

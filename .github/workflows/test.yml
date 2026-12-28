@@ -1,0 +1,302 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    # The private development repository would pay for these minutes.
+    if: github.repository == 'Musabbarel/agent-office-app'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  e2e:
+    if: github.repository == 'Musabbarel/agent-office-app'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Build package (and verify Linux archive reproducibility)
+        shell: bash
+        run: |
+          # A throwaway key in place of the real one, so that the update below is a signed one.
+          cat > "$RUNNER_TEMP/key.mjs" <<'EOF'
+          import { writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { newKey, signRelease } = await import(pathToFileURL(join(process.cwd(), 'packaging', 'sign.ts')).href);
+          const [, , step, keyFile, folder] = process.argv;
+          if (step === 'new') writeFileSync('src/shared/release-keys.ts', `export const RELEASE_KEYS: readonly string[] = ['${newKey(keyFile, 'only for this run')}'];\n`);
+          else console.log('signed', signRelease(folder, keyFile, 'only for this run'));
+          EOF
+          node "$RUNNER_TEMP/key.mjs" new "$RUNNER_TEMP/release-key.pem"
+          SOURCE_DATE_EPOCH=1700000000 node packaging/build.ts --out "$RUNNER_TEMP/release"
+          if [ "$RUNNER_OS" = Linux ]; then
+            SOURCE_DATE_EPOCH=1700000000 node packaging/build.ts --out "$RUNNER_TEMP/release-check"
+            cmp "$RUNNER_TEMP/release"/agent-office-*-linux.tar.gz "$RUNNER_TEMP/release-check"/agent-office-*-linux.tar.gz
+            cmp "$RUNNER_TEMP/release"/agent-office-*-windows.zip "$RUNNER_TEMP/release-check"/agent-office-*-windows.zip
+            rm -rf "$RUNNER_TEMP/release-check"
+          fi
+          # A newer build of the same code, for `agent-office update`.
+          npm version 99.0.0 --no-git-tag-version
+          SOURCE_DATE_EPOCH=1700000000 node packaging/build.ts --out "$RUNNER_TEMP/release-next"
+          node "$RUNNER_TEMP/key.mjs" sign "$RUNNER_TEMP/release-key.pem" "$RUNNER_TEMP/release-next"
+
+      - name: Install from local build (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          rm -rf "$HOME/.claude" "$HOME/.agent-office" "$HOME/.local/share/agent-office" "$HOME/.local/bin/agent-office"
+          mkdir -p "$HOME/.claude" "$HOME/.t3/projects/demo"
+          AGENT_OFFICE_BASE_URL="file://$RUNNER_TEMP/release" sh "$RUNNER_TEMP/release/install.sh" --user --no-browser
+          test -L "$HOME/.local/bin/agent-office"
+          export PATH="$HOME/.local/bin:$PATH"
+          agent-office init --no-browser
+
+      - name: Install from local build (Windows PowerShell 5.1 and 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($p in @("$HOME\.claude", "$HOME\.agent-office", "$env:LOCALAPPDATA\agent-office")) {
+            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+          }
+          New-Item -ItemType Directory -Path "$HOME\.claude", "$HOME\.t3\projects\demo" -Force | Out-Null
+          $env:AGENT_OFFICE_BASE_URL = "$env:RUNNER_TEMP\release"
+          # Run under Windows PowerShell 5.1 through scriptblock creation (same parser path as `irm | iex`).
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -LiteralPath '$env:RUNNER_TEMP\release\install.ps1' -Raw))) -NoBrowser"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath -notlike "*agent-office\bin*") { throw "agent-office\bin not added to user PATH: $userPath" }
+          $env:Path = "$userPath;$env:Path"
+          & agent-office.cmd init --no-browser
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify HTTP 200, Claude Code hook event, stop/open, crash restart, deinit and uninstall
+        shell: bash
+        run: |
+          cat <<'EOF' > "$RUNNER_TEMP/e2e-verify.mjs"
+          import { execFileSync, spawn, spawnSync } from 'node:child_process';
+          import { createServer } from 'node:http';
+          import { existsSync, readFileSync, rmSync } from 'node:fs';
+          import { homedir } from 'node:os';
+          import { delimiter, join } from 'node:path';
+
+          const win = process.platform === 'win32';
+          const mac = process.platform === 'darwin';
+          const home = homedir();
+          const temp = process.env.RUNNER_TEMP;
+          const release = join(temp, 'release');
+          const localAppData = process.env.LOCALAPPDATA || join(home, 'AppData', 'Local');
+          const installDir = win ? join(localAppData, 'agent-office') : join(home, '.local', 'share', 'agent-office');
+          const binDir = win ? join(installDir, 'bin') : join(home, '.local', 'bin');
+          const env = { ...process.env, PATH: `${binDir}${delimiter}${process.env.PATH}` };
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+          const runCli = (...args) =>
+            win
+              ? execFileSync('cmd.exe', ['/d', '/c', 'agent-office.cmd', ...args], { env, encoding: 'utf8' })
+              : execFileSync('agent-office', args, { env, encoding: 'utf8' });
+
+          const assert = (cond, msg) => {
+            if (!cond) throw new Error(`Assertion failed: ${msg}`);
+          };
+
+          // 1. Page answers 200.
+          const page = await fetch('http://127.0.0.1:4747/');
+          assert(page.status === 200, `Expected 200 from /, got ${page.status}`);
+          assert((await page.text()).includes('<title>'), 'Index page HTML missing <title>');
+
+          // 2. Feed one Claude Code hook event and see the agent on the live server.
+          const settingsPath = join(home, '.claude', 'settings.json');
+          const hook = JSON.parse(readFileSync(settingsPath, 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
+          const project = join(home, '.t3', 'projects', 'demo');
+          const hookRes = spawnSync(hook.command, hook.args, {
+            input: JSON.stringify({
+              hook_event_name: 'UserPromptSubmit',
+              session_id: 'ci-e2e-session',
+              cwd: project,
+              model: 'claude-sonnet-5-6',
+            }),
+            env,
+            encoding: 'utf8',
+          });
+          assert(hookRes.status === 0, `Hook exited with ${hookRes.status}: ${hookRes.stderr}`);
+
+          const seen = await new Promise((resolve, reject) => {
+            const ws = new WebSocket('ws://127.0.0.1:4747/ws');
+            const timer = setTimeout(() => {
+              ws.close();
+              reject(new Error('Timed out waiting to see the agent over WebSocket'));
+            }, 15_000);
+            ws.addEventListener('message', (ev) => {
+              const msg = JSON.parse(String(ev.data));
+              if (msg.type !== 'snapshot') return;
+              const agents = Object.values(msg.agents ?? {}).flat();
+              const found = agents.find((a) => a.tool === 'claude-code' && a.state === 'thinking');
+              if (found) {
+                clearTimeout(timer);
+                ws.close();
+                resolve(found);
+              }
+            });
+            ws.addEventListener('error', (err) => {
+              clearTimeout(timer);
+              reject(err);
+            });
+          });
+          assert(seen.model === 'claude-sonnet-5-6', `Unexpected agent model: ${JSON.stringify(seen)}`);
+
+          // 3. If a login service is active (launchd on macOS, Task Scheduler on Windows, systemd where present), verify crash recovery.
+          const record = JSON.parse(readFileSync(join(home, '.agent-office', 'init.json'), 'utf8'));
+          console.log(`Login service active on ${process.platform}: ${record.service} (${record.unit ?? 'packaged/none'})`);
+          if (record.service) {
+            const beforeHealth = await (await fetch('http://127.0.0.1:4747/api/health')).json();
+            process.kill(beforeHealth.pid, win ? undefined : 'SIGKILL');
+            let restarted = false;
+            for (let i = 0; i < 60; i++) {
+              await sleep(250);
+              try {
+                const afterHealth = await (await fetch('http://127.0.0.1:4747/api/health')).json();
+                if (afterHealth.app === 'agent-office' && afterHealth.pid !== beforeHealth.pid) {
+                  restarted = true;
+                  break;
+                }
+              } catch {}
+            }
+            assert(restarted, 'Service did not restart the server after a crash');
+          }
+
+          // 4. Update while the office is running, from a newer build served on localhost.
+          const next = join(temp, 'release-next');
+          const files = createServer((req, res) => {
+            try {
+              res.end(readFileSync(join(next, req.url.slice(1))));
+            } catch {
+              res.statusCode = 404;
+              res.end();
+            }
+          });
+          await new Promise((r) => files.listen(0, '127.0.0.1', r));
+          const oldPid = (await (await fetch('http://127.0.0.1:4747/api/health')).json()).pid;
+          const updateEnv = { ...env, AGENT_OFFICE_BASE_URL: `http://127.0.0.1:${files.address().port}` };
+          // Asynchronous: this process serves the files while the update runs.
+          const code = await new Promise((r) =>
+            (win
+              ? spawn('cmd.exe', ['/d', '/c', 'agent-office.cmd', 'update'], { env: updateEnv, stdio: 'inherit' })
+              : spawn('agent-office', ['update'], { env: updateEnv, stdio: 'inherit' })
+            ).on('exit', r),
+          );
+          files.close();
+          assert(code === 0, `agent-office update exited with ${code}`);
+          assert(JSON.parse(readFileSync(join(installDir, 'package.json'), 'utf8')).version === '99.0.0', 'update did not install 99.0.0');
+          const newHealth = await (await fetch('http://127.0.0.1:4747/api/health')).json();
+          // Without a login service, Linux and macOS leave the running server until the next stop.
+          if (win || record.service) assert(newHealth.pid !== oldPid, 'The old server is still running after update');
+          assert(!existsSync(`${installDir}.old`), 'The old installation was left behind');
+
+          // 5. stop / open.
+          runCli('stop');
+          let down = false;
+          try {
+            await fetch('http://127.0.0.1:4747/api/health');
+          } catch {
+            down = true;
+          }
+          assert(down, 'Server still answered after stop');
+
+          runCli('open', '--no-browser');
+          assert((await fetch('http://127.0.0.1:4747/')).status === 200, 'Server did not answer 200 after open');
+
+          // 6. deinit removes hooks, service and state.
+          runCli('deinit');
+          assert(!existsSync(settingsPath), 'settings.json still exists after deinit');
+          assert(!existsSync(join(home, '.agent-office')), '.agent-office still exists after deinit');
+          if (mac) assert(!existsSync(join(home, 'Library', 'LaunchAgents', 'agent-office.plist')), 'LaunchAgent plist still exists after deinit');
+          if (win) assert(spawnSync('schtasks', ['/Query', '/TN', 'AgentOffice']).status !== 0, 'Scheduled task still exists after deinit');
+
+          // 7. Re-init (plus shell install) and run the platform installer's uninstall; check that nothing is left.
+          runCli('init', '--no-browser');
+          if (win) runCli('shell', 'install');
+          if (win) {
+            // Run uninstall under PowerShell 7 as well, so both PS 5.1 (install) and PS 7 (uninstall) are exercised.
+            const res = spawnSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(release, 'install.ps1'), '-Uninstall'], {
+              env,
+              encoding: 'utf8',
+            });
+            assert(res.status === 0, `install.ps1 -Uninstall failed: ${res.stderr || res.stdout}`);
+          } else {
+            const res = spawnSync('sh', [join(release, 'install.sh'), '--uninstall'], { env, encoding: 'utf8' });
+            assert(res.status === 0, `install.sh --uninstall failed: ${res.stderr || res.stdout}`);
+          }
+
+          let stillRunning = true;
+          try {
+            await fetch('http://127.0.0.1:4747/api/health');
+          } catch {
+            stillRunning = false;
+          }
+          assert(!stillRunning, 'Server still running after uninstall');
+          assert(!existsSync(installDir), `Install dir still exists: ${installDir}`);
+          assert(!existsSync(join(home, '.agent-office')), '.agent-office still exists after uninstall');
+          assert(!existsSync(settingsPath), 'settings.json still exists after uninstall');
+          if (win) {
+            const userPath = execFileSync('pwsh', ['-NoProfile', '-Command', "[Environment]::GetEnvironmentVariable('Path', 'User')"], { encoding: 'utf8' });
+            assert(!userPath.toLowerCase().includes('agent-office'), `User PATH still mentions agent-office: ${userPath}`);
+            assert(spawnSync('schtasks', ['/Query', '/TN', 'AgentOffice']).status !== 0, 'Scheduled task still exists after uninstall');
+            assert(!existsSync(join(home, 'Documents', 'PowerShell', 'Microsoft.PowerShell_profile.ps1')), 'PS 7 profile left behind');
+            assert(!existsSync(join(home, 'Documents', 'WindowsPowerShell', 'Microsoft.PowerShell_profile.ps1')), 'PS 5.1 profile left behind');
+          } else {
+            assert(!existsSync(join(home, '.local', 'bin', 'agent-office')), 'Symlink still exists after uninstall');
+            assert(!existsSync(join(home, '.config', 'systemd', 'user', 'agent-office.service')), 'systemd unit still exists after uninstall');
+            if (mac) assert(!existsSync(join(home, 'Library', 'LaunchAgents', 'agent-office.plist')), 'LaunchAgent plist still exists after uninstall');
+          }
+          rmSync(join(home, '.t3'), { recursive: true, force: true });
+          EOF
+          node "$RUNNER_TEMP/e2e-verify.mjs"
+          rm -f "$RUNNER_TEMP/e2e-verify.mjs"
+
+      - name: Install with npx from the packed npm tarball, then uninstall
+        shell: bash
+        run: |
+          (cd "$RUNNER_TEMP/release/npm" && npm pack --pack-destination "$RUNNER_TEMP")
+          mkdir -p "$HOME/.claude" "$HOME/.t3/projects/demo"
+          cd "$RUNNER_TEMP"
+          npm exec --yes --package="$(ls agent-office-app-*.tgz)" -- agent-office-app --no-browser
+          if [ "$RUNNER_OS" = Windows ]; then dir="$(cygpath "$LOCALAPPDATA")/agent-office"; else dir="$HOME/.local/share/agent-office"; fi
+          test -f "$dir/dist/cli/main.js"
+          test "$(curl -s -o /dev/null -w '%{http_code}' --retry 10 --retry-connrefused http://127.0.0.1:4747/)" = 200
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -ExecutionPolicy Bypass -File release/install.ps1 -Uninstall
+          else
+            sh release/install.sh --uninstall
+          fi
+          if curl -s -o /dev/null http://127.0.0.1:4747/; then echo 'server still runs'; exit 1; fi
+          for left in "$dir" "$dir.new" "$dir.old" "$HOME/.local/bin/agent-office" "$HOME/.agent-office" "$HOME/.claude/settings.json"; do
+            if [ -e "$left" ] || [ -L "$left" ]; then echo "left behind: $left"; exit 1; fi
+          done
+          rm -rf "$HOME/.t3" agent-office-app-*.tgz

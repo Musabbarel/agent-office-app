@@ -4,20 +4,35 @@ Everything the [README](../README.md) leaves out.
 
 ## Installer
 
-The installer verifies the download and runs `agent-office init`, which sets up the hooks for the tools it finds, adds `~/.t3/projects` as a root if it exists, starts the office as a systemd user service and opens it. After installing with `pacman -U` yourself, run that one command.
+Linux and macOS (on CachyOS and other Arch systems it installs a pacman package and asks for your password; elsewhere it unpacks into `~/.local/share/agent-office`):
+
+```sh
+curl -fsSL https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.sh | sh
+```
+
+Windows 10 and 11 (PowerShell 5.1 or 7, no administrator rights, into `%LOCALAPPDATA%\agent-office`):
+
+```powershell
+irm https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.ps1 | iex
+```
+
+Or, on any of the three with Node.js installed, `npx agent-office-app` installs for your user into the same folder.
+
+The installer verifies the download and runs `agent-office init`, which sets up the hooks for the tools it finds, adds `~/.t3/projects` as a root if it exists, sets up autostart at login and opens the office. Autostart is a systemd user service on Linux, a launchd agent on macOS and a Task Scheduler logon task on Windows; where none is available the server runs in the background until you log out. After installing with `pacman -U` yourself, run `agent-office init`.
 
 | | |
 |---|---|
-| Needs | Node.js 22.1 or newer |
-| Without sudo (`~/.local/share/agent-office`) | `… \| sh -s -- --user` |
+| Needs | Node.js 22.1 or newer (`winget install OpenJS.NodeJS.LTS`, `brew install node`, or your Linux package manager) |
+| Without sudo on Arch | `… \| sh -s -- --user` |
 | Preview the first run | `agent-office init --dry-run` |
 | Undo the first run | `agent-office deinit` |
 | Update | `agent-office update` (`--check` only checks) |
-| Uninstall | `… \| sh -s -- --uninstall`, or `sudo pacman -R agent-office` |
+| Uninstall (Linux, macOS) | `… \| sh -s -- --uninstall`, or `sudo pacman -R agent-office` |
+| Uninstall (Windows) | `& ([scriptblock]::Create((irm https://github.com/Musabbarel/agent-office-app/releases/latest/download/install.ps1))) -Uninstall` |
 
 Packaged builds ask GitHub once a day for the newest version number (sending nothing about you) and show a small notice in the left drawer when a newer release is out. Turn this off in Settings or set `"checkUpdates": false` in `~/.agent-office/config.json`. Run `agent-office update` to install the latest release (from a source checkout, use `git pull`).
 
-Restart running AI tools afterwards. Codex skips new hooks until you run `/hooks` and trust them. Windows and macOS have no installer yet. Release steps: [packaging/README.md](../packaging/README.md).
+Restart running AI tools afterwards. Codex skips new hooks until you run `/hooks` and trust them. Release steps: [packaging/README.md](../packaging/README.md).
 
 ## From source
 
@@ -70,7 +85,7 @@ T3 Code runs Antigravity with its own config folders. `setup` also writes to eac
 
 Antigravity gets no `PreToolUse` hook, because such a hook must answer whether the tool may run, and that is your decision. So the office shows its tools only after they have run, and does not show that it waits for your approval. Run `agent-office setup` once if you set it up with an older version.
 
-Only you can open the office: on Linux the server refuses connections of other users of the computer (root excepted).
+Only you can open the office on Linux and macOS: the server refuses connections of other users of the computer (root excepted). Where macOS cannot say who owns a connection, it is let in and the server says so in its log. On Windows there is no cheap way to ask without administrator rights, so **other accounts signed in to the same computer can open the page**; the server's state file is still readable only by your account (and by SYSTEM and administrators).
 
 Hooks only write inside projects you added, never block the agent, and never store prompts, shell commands or file contents. Run `setup` again if you move this folder.
 
@@ -79,6 +94,8 @@ Hooks only write inside projects you added, never block the agent, and never sto
 Paste the snippet from [docs/agent-instructions.md](agent-instructions.md) into the agent's system prompt.
 
 Both ways write one file per agent to `<project>/.agent-office/agents/<agent-id>.json`. The format is defined in [src/shared/schema.ts](../src/shared/schema.ts) and the states in [src/shared/states.ts](../src/shared/states.ts).
+
+The details card shows the git branch an agent works on. The label over the agent and the agent list name it only when the agent works in another worktree, or on another branch than the project's main checkout. The hooks read it from `.git/HEAD` and never start git.
 
 An agent that finishes (a finished turn, a closed session or a stopped subagent) celebrates for about 20 seconds and is shown idle. An idle agent stays at its desk for 5 minutes, walks to the lobby (lounge or tea kitchen), sits there for 20 minutes and goes home: 25 minutes after it started idling. A session that opens or is opened again has just arrived, however long ago it last worked: it gets the full 5 minutes at its desk, and closing it again without work is not celebrated. An agent that only goes silent is shown idle after 2 minutes and follows the same rule from then, unless it is waiting for you (an open session that waits never goes home; an error stays visible until it goes home). At home it stays in the agent list, is forgotten after 12 hours, and returns as soon as it works again. Re-writing `idle` or `done` is not work. "At home" is worked out by the app; a status file cannot claim it. Deleting a file by hand removes the agent at once. The hooks never delete a session's file when it ends; they clean up files after 12 hours, and those of crashed sessions after 24.
 
@@ -125,7 +142,7 @@ agent-office shell install     # typing `t3` now opens the office too
 agent-office shell uninstall
 ```
 
-This adds a small `t3` function to fish, bash and zsh. The real `t3` is not modified, and subcommands such as `t3 status` do not open the office.
+This adds a small `t3` function to fish, bash, zsh and PowerShell. The real `t3` is not modified, and subcommands such as `t3 status` do not open the office.
 
 ## Logos and models
 

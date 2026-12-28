@@ -367,7 +367,7 @@ describe('CLI update command', () => {
     expect(isUserInstall(systemInstall, env, fakeHome)).toBe(false);
 
     // User install passes --user and removes the temporary folder afterwards.
-    await update({ installDir: userInstall, env, home: fakeHome, log: () => {} });
+    await update({ keys: [], installDir: userInstall, env, home: fakeHome, log: () => {} });
     const userOut = readFileSync(marker, 'utf8');
     expect(userOut).toContain('ARGS=--user\n');
     expect(userOut).toContain(`HOME=${fakeHome}\n`);
@@ -377,7 +377,7 @@ describe('CLI update command', () => {
     expect(existsSync(scriptPath!)).toBe(false);
 
     // System install does not pass --user.
-    await update({ installDir: systemInstall, env, home: fakeHome, log: () => {} });
+    await update({ keys: [], installDir: systemInstall, env, home: fakeHome, log: () => {} });
     const sysOut = readFileSync(marker, 'utf8');
     expect(sysOut).toContain('ARGS=\n');
   });
@@ -394,6 +394,7 @@ describe('CLI update command', () => {
 
     let ran: { command: string; args: string[]; content: string } | undefined;
     await update({
+      keys: [],
       installDir,
       baseUrl: fake.url,
       platform: 'win32',

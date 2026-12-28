@@ -33,6 +33,7 @@ const PATHS = {
   check: 'm5 12 5 5 9-10',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8 20h8M10 17h4v3h-4z',
   server: 'M5 4h14v7H5zM5 13h14v7H5zM8 7.500h.01M8 16.500h.01',
+  branch: 'M7 8v8M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4M17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4M17 10c0 4-6 3-10 6',
   book: 'M6 4h12v16H6zM9 4v16M12 8h3',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   flame: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3 0-6 2-9z',
@@ -65,6 +66,26 @@ export function nameAndModel(agent: SnapshotAgent): [HTMLElement, HTMLElement] {
   return [name, model];
 }
 
+/** The branch to name outside the details card: only where it differs from the project's main checkout. */
+export function otherBranch({ branch, worktree }: Pick<SnapshotAgent, 'branch' | 'worktree'>, main: string | undefined): string {
+  return branch && (worktree || (main && branch !== main)) ? branch : '';
+}
+
+/** Long names lose their middle: both ends tell branches apart. */
+export function shortBranch(name: string, max = 18): string {
+  const letters = [...name];
+  if (letters.length <= max) return name;
+  return `${letters.slice(0, Math.ceil((max - 1) / 2)).join('')}…${letters.slice(-Math.floor((max - 1) / 2)).join('')}`;
+}
+
+export function branchMark(name: string): HTMLElement {
+  const mark = document.createElement('span');
+  mark.className = 'branch';
+  mark.title = name;
+  mark.append(icon('branch'), shortBranch(name));
+  return mark;
+}
+
 /** The second line: the task's title, unless the agent needs the owner or has none. */
 export function taskLine(agent: SnapshotAgent, state: AgentState): string {
   const activity = agent.activity || STATES[state].label;
@@ -76,7 +97,7 @@ export function taskLine(agent: SnapshotAgent, state: AgentState): string {
  * changes. The scene owns `.selected`, `.compact`, `.gone` and the `--heat` property (0 to 1).
  */
 export function fillLabel(
-  element: HTMLElement, agent: SnapshotAgent, state: AgentState, flame: number, logos: readonly string[],
+  element: HTMLElement, agent: SnapshotAgent, state: AgentState, flame: number, logos: readonly string[], branch = '',
 ): void {
   const text = document.createElement('span');
   text.className = 'text';
@@ -87,7 +108,11 @@ export function fillLabel(
   const doing = document.createElement('span');
   doing.className = 'doing';
   doing.textContent = taskLine(agent, state);
-  text.append(title, doing);
+  const line = document.createElement('span');
+  line.className = 'line';
+  if (branch) line.append(branchMark(branch));
+  line.append(doing);
+  text.append(title, line);
   element.replaceChildren(logo(agent.provider, logos), text);
   element.classList.toggle('lead', agent.role === 'lead');
   element.classList.toggle('waiting', STATES[state].group === 'waiting');

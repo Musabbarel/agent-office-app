@@ -28,6 +28,9 @@ export type Change =
       documents?: string[];
       /** Documents a shell command names; `run.ts` keeps those that changed while it ran. */
       mentioned?: string[];
+      /** Where the agent's folder is checked out; set by `run.ts`. */
+      branch?: string;
+      worktree?: true;
       /** The T3 Code thread the hook runs in; set by `run.ts`. */
       thread?: string;
       /** Between two tools of a turn: what was just shown stays for a moment. */
@@ -286,6 +289,9 @@ export function buildStatus(
   return {
     ...(thread && thread.length <= 200 && { thread_id: thread }),
     ...(documents.size && { documents: [...documents].slice(-20).map(([path, at]) => ({ path, at })) }),
+    // Never carried over: what no longer applies goes away.
+    ...(change.branch && { branch: change.branch }),
+    ...(change.worktree && { worktree: true }),
     ...(finished && { finished_at: finished }),
     ...(arrived && { arrived_at: arrived }),
     ...(Object.keys(milestones).length && { milestones }),

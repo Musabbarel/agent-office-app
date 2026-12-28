@@ -44,8 +44,9 @@ const command = (tool: Tool, extra: Json): Json => ({ type: 'command', command: 
 
 // A failing command, for example after this repo was moved, must still answer with JSON.
 // No PreToolUse hook: it has to answer with a decision, and approvals are the user's.
-// shortcut: no fallback on Windows, add one when its hook shell is confirmed.
-const antigravityCommand = (): string => hookCommand('antigravity') + (process.platform === 'win32' ? '' : " 2>/dev/null || echo '{}'");
+// Antigravity runs hooks via `sh -c` on Unix and `cmd /c` on Windows.
+const antigravityCommand = (): string =>
+  hookCommand('antigravity') + (process.platform === 'win32' ? ' 2>nul || echo {}' : " 2>/dev/null || echo '{}'");
 
 const claudeDir = (): string => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 const codexDir = (): string => process.env.CODEX_HOME || join(homedir(), '.codex');
@@ -292,12 +293,27 @@ function change(tool: Tool, file: string, install: boolean): string | undefined 
 export const foundTools = (): Tool[] => TOOLS.filter((tool) => TARGETS[tool].dirs().some(isDirectory));
 export const hookFiles = (tool: Tool): string[] => TARGETS[tool].files();
 
+const isHere = (tool: Tool, handler: unknown): boolean =>
+  isOurs(handler) &&
+  isObject(handler) &&
+  ((Array.isArray(handler.args) && handler.args.includes(hookScript())) ||
+    (typeof handler.command === 'string' && handler.command.startsWith(hookCommand(tool))));
+
 /** Whether a config of this tool has our hooks; with `here`, only hooks that run this installation. */
 export function hasHooks(tool: Tool, here = false): boolean {
   return hookFiles(tool).some((file) => {
     try {
       const text = read(file);
-      return !!text?.includes(MARKER) && (!here || text.includes(hookScript()));
+      if (!text?.includes(MARKER)) return false;
+      if (!here) return true;
+      const config = JSON.parse(text.replace(/^\uFEFF/, ''));
+      const hooks = isObject(config) ? config[tool === 'antigravity' ? GROUP : 'hooks'] : undefined;
+      if (!isObject(hooks)) return false;
+      return Object.values(hooks).some(
+        (entries) =>
+          Array.isArray(entries) &&
+          entries.some((entry) => isHere(tool, entry) || (isObject(entry) && Array.isArray(entry.hooks) && entry.hooks.some((h) => isHere(tool, h)))),
+      );
     } catch {
       return false;
     }

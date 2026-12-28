@@ -9,6 +9,8 @@ export interface ProjectInfo {
   id: string;
   name: string;
   path: string;
+  /** Branch of its main git checkout; sent while some agent has a branch. */
+  branch?: string;
 }
 
 /** A localhost server running from inside a project (docs/extras.md 13). */

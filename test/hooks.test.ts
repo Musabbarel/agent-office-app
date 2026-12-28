@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildStatus, mapHook, TOOLS, type Tool } from '../src/hooks/map.ts';
 import { hookCommand, setupHooks } from '../src/hooks/setup.ts';
@@ -455,4 +455,74 @@ describe('setup and uninstall', () => {
       'node "C:/My Dir/hook.ts" codex --agent-office-hook',
     );
   });
+
+  it('executes written claude-code, codex and antigravity commands with spaces and non-ASCII in the user name', () => {
+    const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+    const userHome = join(base, 'Müsab Ö User');
+    const appDir = join(userHome, 'agent office');
+    for (const rel of ['package.json', 'src/hooks', 'src/server/config.ts', 'src/shared']) {
+      cpSync(join(repoRoot, rel), join(appDir, rel), { recursive: true });
+    }
+    const project = join(userHome, 'proje alanı');
+    mkdirSync(project, { recursive: true });
+    const env = {
+      ...process.env,
+      HOME: userHome,
+      USERPROFILE: userHome,
+      CLAUDE_CONFIG_DIR: join(userHome, '.claude'),
+      CODEX_HOME: join(userHome, '.codex'),
+      AGENT_OFFICE_HOME: join(userHome, '.agent-office'),
+      T3CODE_THREAD_ID: '',
+    };
+    put(env.AGENT_OFFICE_HOME, 'config.json', JSON.stringify({ projects: [{ path: project }] }));
+
+    const setupUrl = pathToFileURL(join(appDir, 'src/hooks/setup.ts')).href;
+    const setupRun = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `const s = await import(${JSON.stringify(setupUrl)}); const r = s.setupHooks('setup', ['claude-code', 'codex', 'antigravity']); if (!r.ok || !['claude-code', 'codex', 'antigravity'].every((t) => s.hasHooks(t, true))) process.exit(1);`],
+      { env, encoding: 'utf8', windowsHide: true },
+    );
+    expect(setupRun.status, setupRun.stderr).toBe(0);
+
+    const claude = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
+    const codex = JSON.parse(readFileSync(join(env.CODEX_HOME, 'hooks.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
+    const agy = JSON.parse(readFileSync(join(userHome, '.gemini', 'config', 'hooks.json'), 'utf8'))['agent-office'].PreInvocation[0];
+
+    expect(claude.args[0]).toContain('Müsab Ö User');
+    expect(codex.command).toContain('Müsab Ö User');
+    expect(agy.command).toContain('Müsab Ö User');
+
+    const claudeIn = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'c-1', cwd: project });
+    expect(spawnSync(claude.command, claude.args, { input: claudeIn, env, windowsHide: true }).status).toBe(0);
+
+    const codexIn = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'x-1', cwd: project });
+    if (process.platform === 'win32') {
+      expect(spawnSync(codex.command, { shell: true, input: codexIn, env, windowsHide: true }).status).toBe(0);
+      for (const ps of ['powershell', 'pwsh']) {
+        if (spawnSync(ps, ['-NoProfile', '-Command', 'exit 0'], { windowsHide: true }).status === 0) {
+          expect(spawnSync(ps, ['-NoProfile', '-Command', codex.command], { input: codexIn, env, windowsHide: true }).status, ps).toBe(0);
+        }
+      }
+    } else {
+      expect(spawnSync('sh', ['-c', codex.command], { input: codexIn, env }).status).toBe(0);
+    }
+
+    const agyIn = JSON.stringify({ hookEventName: 'PreInvocation', conversationId: 'a-1', rootConversationId: 'a-1', cwd: project });
+    const runAgy = () =>
+      process.platform === 'win32'
+        ? spawnSync(agy.command, { shell: true, input: agyIn, env, encoding: 'utf8', windowsHide: true })
+        : spawnSync('sh', ['-c', agy.command], { input: agyIn, env, encoding: 'utf8' });
+    const firstAgy = runAgy();
+    expect(firstAgy.status, firstAgy.stderr).toBe(0);
+    expect(JSON.parse(firstAgy.stdout)).toEqual({});
+
+    const agents = readdirSync(join(project, '.agent-office', 'agents')).sort();
+    expect(agents.map((f) => f.split('-')[0])).toEqual(['antigravity', 'claude', 'codex']);
+
+    // Even after the hook script is moved away, Antigravity still receives `{}` and exit code 0.
+    rmSync(join(appDir, 'src/hooks/hook.ts'));
+    const fallbackAgy = runAgy();
+    expect(fallbackAgy.status).toBe(0);
+    expect(JSON.parse(fallbackAgy.stdout)).toEqual({});
+  }, 30_000);
 });

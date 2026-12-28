@@ -11,7 +11,7 @@ import type { LocalServer, BrowserMessage, OfficeDocument, OfficeMessage, Projec
 import { agentStatusSchema, type AgentStatus } from '../shared/schema.ts';
 import { STATES } from '../shared/states.ts';
 import { beforeArrival, effectiveState, isForgotten, workedAt } from '../shared/stale.ts';
-import { listProjects, loadConfig, realPath, saveConfig } from './config.ts';
+import { listProjects, loadConfig, mainBranch, realPath, saveConfig } from './config.ts';
 import { DocumentTracker, openDocument } from './documents.ts';
 import { localServers, type Listening } from './local.ts';
 import { ProjectLog } from './history.ts';
@@ -365,7 +365,10 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
   const snapshot = (): string => {
     const message: Snapshot = {
       type: 'snapshot',
-      projects: [...projects.values()].map((p) => p.info).sort((a, b) => a.name.localeCompare(b.name)),
+      projects: [...projects.values()].map((p) => {
+        const branch = p.view.some((a) => a.branch) ? mainBranch(p.info.path) : undefined;
+        return branch ? { ...p.info, branch } : p.info;
+      }).sort((a, b) => a.name.localeCompare(b.name)),
       agents: Object.fromEntries(
         [...projects.values()]
           .map((p) => [p.info.id, p.view.filter((a) => !isForgotten(a)).sort((a, b) => a.id.localeCompare(b.id))] as const)

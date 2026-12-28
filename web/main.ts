@@ -103,7 +103,7 @@ function render(): void {
   const unread = (d: (typeof documents)[number]): boolean => isUnread(marks, current, d);
   if (selectedServer && !servers.some((s) => s.id === selectedServer)) selectedServer = null;
   office.show(current, message, logos, {
-    servers, documents, everyone: agents, unread,
+    servers, documents, everyone: agents, unread, branch: snapshot.projects.find((p) => p.id === current)?.branch,
     tasks: snapshot.tasks?.[current], trophies: snapshot.trophies?.[current], logbook: snapshot.logbooks?.[current],
   });
   reader.update(current, documents);
@@ -118,7 +118,7 @@ function render(): void {
   renderList(agents, logos, selected, (id) => {
     uncover();
     select(id, true);
-  });
+  }, snapshot.projects.find((p) => p.id === current)?.branch);
   renderDetails(agents.find((v) => v.agent.id === selected), agents, logos);
   renderDocuments(selected ? documentsOf(selected, documents, agents) : [], unread, openDocument);
   renderServer(servers.find((s) => s.id === selectedServer), agents);

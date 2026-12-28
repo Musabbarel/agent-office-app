@@ -220,23 +220,28 @@ describe('server', { timeout: 30_000 }, () => {
     put(agentsDir('reborn'), 'stale.json', JSON.stringify(agent('stale')));
     await until(() => expect(states()).toContain('stale:coding'));
 
-    // Move the watched inode outside the root and recreate the folder immediately (< 2 s refresh tick).
-    const moved = join(base, 'reborn-old');
-    renameSync(join(root(), 'reborn'), moved);
-    mkdirSync(join(root(), 'reborn'), { recursive: true });
-    await until(() => expect(states()).not.toContain('stale:coding'));
+    if (process.platform !== 'win32') {
+      // Windows NTFS forbids renaming a directory while ReadDirectoryChangesW holds an open handle on it;
+      // on POSIX, move the watched inode outside the root and recreate the folder immediately (< 2 s refresh tick).
+      const moved = join(base, 'reborn-old');
+      renameSync(join(root(), 'reborn'), moved);
+      mkdirSync(join(root(), 'reborn'), { recursive: true });
+      await until(() => expect(states()).not.toContain('stale:coding'));
 
-    // Updates on the old inode must not leak back once its watcher is closed.
-    put(join(moved, '.agent-office', 'agents'), 'ghost.json', JSON.stringify(agent('ghost')));
-    put(agentsDir('reborn'), 'fresh.json', JSON.stringify(agent('fresh')));
-    await until(() => expect(states()).toContain('fresh:coding'));
-    expect(states()).not.toContain('ghost:coding');
+      // Updates on the old inode must not leak back once its watcher is closed.
+      put(join(moved, '.agent-office', 'agents'), 'ghost.json', JSON.stringify(agent('ghost')));
+      put(agentsDir('reborn'), 'fresh.json', JSON.stringify(agent('fresh')));
+      await until(() => expect(states()).toContain('fresh:coding'));
+      expect(states()).not.toContain('ghost:coding');
+    }
 
     // Delete, pause briefly so the old native handle dies, recreate empty, then verify live watching after refresh.
     rmSync(join(root(), 'reborn'), { recursive: true });
     await new Promise((done) => setTimeout(done, 100));
     mkdirSync(join(root(), 'reborn'), { recursive: true });
+    // `stale` may be gone already, so wait for the agent of the folder that was just deleted.
     await until(() => expect(states()).not.toContain('fresh:coding'));
+    expect(states()).not.toContain('stale:coding');
     await new Promise((done) => setTimeout(done, 2200));
 
     put(agentsDir('reborn'), 'live.json', JSON.stringify(agent('live')));

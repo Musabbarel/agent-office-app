@@ -11,7 +11,7 @@ import { effectiveState, FINISHED_HOME_AFTER_MS, LOBBY_AFTER_MS } from '../../sr
 import type { WritableState } from '../../src/shared/states.ts';
 
 const projects = [
-  { id: 'pocket-planetarium', name: 'Pocket Planetarium', path: 'demo/pocket-planetarium' },
+  { id: 'pocket-planetarium', name: 'Pocket Planetarium', path: 'demo/pocket-planetarium', branch: 'main' },
   { id: 'seed-cabinet', name: 'Seed Cabinet', path: 'demo/seed-cabinet' },
   { id: 'paper-ferry', name: 'Paper Ferry', path: 'demo/paper-ferry' },
 ] satisfies ProjectInfo[];
@@ -184,6 +184,12 @@ export function createStory(start: number, catalog: Catalog) {
   add(seeds, 'moss', 'Moss', 'openai', 'Sort the seed packets', 'sprout');
   add(ferry, 'fold', 'Fold', 'openai', 'Compare weekend ferry routes');
   add(ferry, 'wake', 'Wake', 'anthropic', 'Verify weekend timetables', 'fold');
+
+  // Two of the first office work apart from the others, each on a branch of its own.
+  for (const agent of agents[planetarium]!) {
+    if (agent.id === 'ember') Object.assign(agent, { branch: 'feature/milky-way', worktree: true });
+    if (agent.id === 'halo') Object.assign(agent, { branch: 'feature/saturn-rings', worktree: true });
+  }
 
   for (const [project, [lead]] of Object.entries(agents)) {
     history[project] = [{
