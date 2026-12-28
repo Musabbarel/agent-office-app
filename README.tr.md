@@ -14,7 +14,7 @@
 
 </div>
 
-Claude, Codex ve Antigravity terminalde ya da sohbet penceresinde çalışır. Birkaçını aynı anda çalıştırınca kimin ne yaptığını takip etmek zorlaşır. Agent Office her birine bir beden, bir masa ve bir isim etiketi verir; tek bakışta görürsün.
+Claude, Codex, Antigravity, OpenCode ve Cursor terminalde ya da sohbet penceresinde çalışır. Birkaçını aynı anda çalıştırınca kimin ne yaptığını takip etmek zorlaşır. Agent Office her birine bir beden, bir masa ve bir isim etiketi verir; tek bakışta görürsün.
 
 ## Kurulum
 
@@ -47,7 +47,8 @@ Node.js zaten varsa `npx agent-office-app` üçünde de kurar; `npx agent-office
 | Masada yazan ajan | Kod yazıyor |
 | Toplantı odasında toplantı | Ana ajan görev dağıtıyor |
 | Önce kızaran, sonra alev alan ajan 🔥 | 10, 30, 60 dakikadır ara vermeden çalışıyor |
-| Lobideki koltukta oturan ajan | İşi bitti, boşta |
+| Lobideki koltukta oturan ajan | İşi bitti, ya da bir komutu veya başka bir ajanı bekliyor; etiketinde yazar |
+| Etikette dal adı | Başka bir git dalında ya da ayrı bir kopyada çalışıyor |
 | Sunucu dolabındaki ışıklar | Bilgisayarında yerel bir sunucu çalışıyor |
 | Masadaki belge | Ajan bir Markdown veya PDF yazdı; tıklayıp okuyabilirsin |
 
@@ -70,6 +71,17 @@ Node.js zaten varsa `npx agent-office-app` üçünde de kurar; `npx agent-office
 On kat planı, on mobilya tarzı; dışarıda şehir, bahçe ya da su. Ajan sayısı arttıkça ofis büyür, dolunca ikinci kat açılır. Gece ve gündüz saatine göre değişir, bazen yağmur veya kar yağar.
 
 <img src="docs/images/styles.jpg" alt="Altı farklı ofis" width="100%">
+
+## Sürprizler
+
+Ofisin kendi hayatı var. Hiçbiri ajanlarına dokunmaz, ayarlardaki tek anahtarla hepsi kapanır.
+
+- **ChatGPT 3** dışarıda oturup token ister. Bağış yap (gerçek değil) ya da temizlikçi olarak işe al.
+- **Çocuklar** iş yerinde anne babalarını ziyaret eder. Hataları sorar, kedileri sever, ebelemece oynarlar.
+- **Maskota on kez tıkla**, ne olduğunu gör.
+- **Altın isimler:** yeni gelen her yüz ajandan birine çıkar.
+
+<img src="docs/images/surprises.jpg" alt="Dört resim: bardağıyla oturan ChatGPT 3, önlüğüyle süpüren ChatGPT 3, bir ajanla konuşan çocuk ve dev maskot" width="100%">
 
 ## Gizlilik
 

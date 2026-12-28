@@ -18,7 +18,7 @@ English · [Türkçe](README.tr.md)
 
 </div>
 
-Claude, Codex and Antigravity work in terminals and chat windows. Once you run a few at the same time, it gets hard to see who is doing what. Agent Office gives each of them a body, a desk and a name tag, so one look is enough.
+Claude, Codex, Antigravity, OpenCode and Cursor work in terminals and chat windows. Once you run a few at the same time, it gets hard to see who is doing what. Agent Office gives each of them a body, a desk and a name tag, so one look is enough.
 
 ## Install
 
@@ -51,7 +51,8 @@ With Node.js already there, `npx agent-office-app` installs it on any of the thr
 | Typing at the desk | It is writing code |
 | A meeting in the meeting room | The lead agent is handing out tasks |
 | Turning red, then on fire 🔥 | It has worked for 10, 30, 60 minutes without a break |
-| On the sofa in the lobby | It has finished and has nothing to do |
+| On the sofa in the lobby | It has finished, or it waits for a command or for another agent; the name tag says which |
+| A branch name on the tag | It works on another git branch or in a worktree |
 | Lights on the server rack | You have a local server running, with its port |
 | A document on the desk | The agent wrote a Markdown or PDF file; click to read it |
 
@@ -62,6 +63,17 @@ With Node.js already there, `npx agent-office-app` installs it on any of the thr
 Ten floor plans, ten furniture styles, and streets, gardens or water outside. The office grows as more agents arrive and opens a second floor when it is full. Day and night follow your clock, and sometimes it rains or snows.
 
 <img src="docs/images/styles.jpg" alt="Six different offices: in a garden, at the water and in a city, by day, in fog, in rain and at night" width="100%">
+
+## Surprises
+
+The office has a life of its own. None of it touches your agents, and one switch in the settings turns it all off.
+
+- **ChatGPT 3** sits outside and asks for tokens. Donate some (not real ones), or hire it as a cleaner.
+- **Children** visit their parents at work. They ask about bugs, pet the cats and play tag.
+- **Click a mascot ten times** and see what happens.
+- **Golden names:** one new agent in a hundred gets one.
+
+<img src="docs/images/surprises.jpg" alt="Four pictures: ChatGPT 3 sitting outside with a paper cup, ChatGPT 3 sweeping the floor in an apron, a child talking to an agent, and a giant mascot next to the server racks" width="100%">
 
 ## The rest of the office
 
