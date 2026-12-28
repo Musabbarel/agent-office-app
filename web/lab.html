@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Agent Office · Scene Lab</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #171019;
+        color: #f4f5f8;
+        font: 12px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        user-select: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      #labels {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      .agent-tag {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(16, 18, 24, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f8f9fc;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+        will-change: transform;
+      }
+      .agent-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .agent-dot.anthropic {
+        background: #ff6428;
+        box-shadow: 0 0 6px #ff6428;
+      }
+      .agent-dot.openai {
+        background: #0ce8a8;
+        box-shadow: 0 0 6px #0ce8a8;
+      }
+      .agent-dot.google {
+        background: #4d94ff;
+        box-shadow: 0 0 6px #4d94ff;
+      }
+      .agent-clip {
+        color: #a3aab8;
+        font-weight: 400;
+      }
+      #hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(15, 17, 23, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        backdrop-filter: blur(8px);
+        max-width: 440px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+      }
+      .row-label {
+        color: #969eae;
+        font-size: 11px;
+        margin-right: 4px;
+        min-width: 50px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(32, 36, 46, 0.9);
+        color: #e9ecf2;
+        font: inherit;
+        font-size: 11px;
+        padding: 4px 9px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: rgba(52, 58, 74, 0.95);
+      }
+      button.active {
+        background: #2f6fed;
+        border-color: #6ea0ff;
+        color: #ffffff;
+        font-weight: 600;
+      }
+      input[type='range'] {
+        width: 96px;
+        accent-color: #ff5824;
+      }
+      #stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 3px 12px;
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        color: #cfd5e2;
+        padding-top: 4px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      #stats b {
+        color: #ffffff;
+        font-weight: 600;
+      }
+      #renderer-line {
+        grid-column: 1 / -1;
+        color: #8f98aa;
+        font-size: 10px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      body.clean-shot #hud,
+      body.no-labels #labels {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="labels"></div>
+    <div id="hud">
+      <div class="row" id="quality-row">
+        <span class="row-label">Quality</span>
+        <button data-q="auto" class="active">Auto</button>
+        <button data-q="low">Low</button>
+        <button data-q="medium">Medium</button>
+        <button data-q="high">High</button>
+      </div>
+      <div class="row" id="effects-row">
+        <span class="row-label">Effects</span>
+        <button data-effect="glow"></button>
+        <button data-effect="agentShadows"></button>
+        <button data-effect="particles"></button>
+      </div>
+      <div class="row">
+        <span class="row-label">Agents</span>
+        <button id="btn-12" class="active">12 Agents</button>
+        <button id="btn-30">30 Agents</button>
+        <button id="btn-pause">Pause Walk</button>
+        <button id="btn-labels" class="active">Labels</button>
+        <button id="btn-fit">Reset View</button>
+      </div>
+      <div class="row">
+        <span class="row-label">Heat</span>
+        <input id="heat-slider" type="range" min="0" max="1" step="0.05" value="0" />
+        <span id="heat-val">default</span>
+        <button id="btn-clip">Cycle Showcase Clip</button>
+      </div>
+      <div id="stats">
+        <div>FPS: <b id="st-fps">--</b> (<span id="st-tier">--</span>)</div>
+        <div>Static redraws: <b id="st-static">0</b> (<span id="st-static-ms">0</span> ms)</div>
+        <div>CPU frame: <b id="st-cpu">--</b> ms</div>
+        <div>GPU frame: <b id="st-gpu">n/a</b></div>
+        <div>Live draws: <b id="st-draws">--</b> (static <span id="st-sdraws">--</span>)</div>
+        <div>Live tris: <b id="st-tris">--</b> (static <span id="st-stris">--</span>)</div>
+        <div id="renderer-line">GPU: <span id="st-renderer">detecting...</span></div>
+      </div>
+    </div>
+    <script type="module" src="./lab.ts"></script>
+  </body>
+</html>

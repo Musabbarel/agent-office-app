@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Agent Office
+Comment=A live office for your AI coding agents
+Exec=agent-office open
+Icon=agent-office
+Terminal=false
+Categories=Development;

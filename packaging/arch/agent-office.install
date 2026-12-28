@@ -1,0 +1,21 @@
+post_install() {
+  echo '==> Next, as your own user (not root):  agent-office init'
+}
+
+post_upgrade() {
+  echo '==> Finish the upgrade, as your own user:  agent-office init'
+}
+
+# Takes the hooks and the t3 wrapper of the invoking user with it. Never fails the removal.
+pre_remove() {
+  if [ -z "$SUDO_USER" ] || [ "$SUDO_USER" = root ]; then
+    echo '==> Hooks stay in place. Before removing, each user can run:  agent-office deinit --purge'
+    return 0
+  fi
+  _home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  _uid=$(id -u "$SUDO_USER" 2>/dev/null)
+  [ -n "$_home" ] && [ -n "$_uid" ] || return 0
+  runuser -u "$SUDO_USER" -- env -u XDG_CONFIG_HOME HOME="$_home" XDG_RUNTIME_DIR="/run/user/$_uid" \
+    /usr/bin/agent-office deinit --purge || echo "==> Could not clean up for $SUDO_USER."
+  return 0
+}

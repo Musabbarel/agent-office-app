@@ -1,0 +1,16 @@
+pkgbase = agent-office
+	pkgdesc = A live 3D office for your AI coding agents, running entirely on localhost
+	pkgver = 0.9.1
+	pkgrel = 1
+	url = https://github.com/Musabbarel/agent-office-app
+	install = agent-office.install
+	arch = any
+	license = LicenseRef-agent-office
+	depends = nodejs>=22.1
+	optdepends = xdg-utils: open the office in a browser
+	optdepends = git: leave git-ignored documents out of the list
+	options = !strip
+	source = agent-office-0.9.1-linux.tar.gz::https://github.com/Musabbarel/agent-office-app/releases/download/v0.9.1/agent-office-0.9.1-linux.tar.gz
+	sha256sums = 71991aa343376c7938d8e54d55d319979dd50291e03ff053f73bc3dbe384019e
+
+pkgname = agent-office

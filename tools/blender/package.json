@@ -1,0 +1,13 @@
+{
+  "name": "agent-office-model-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "1.3.0",
+    "playwright-core": "1.66.1",
+    "three": "0.188.0"
+  }
+}

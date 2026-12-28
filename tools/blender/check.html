@@ -1,0 +1,108 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><style>body{margin:0;background:#cfc8be}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const get = (f) => loader.loadAsync('/assets/models/' + f);
+
+window.loadAll = async (files) => {
+  const nodes = [], tex = new Set();
+  for (const f of files) {
+    const g = await get(f);
+    g.scene.children.forEach((n) => nodes.push(n.userData.name ?? n.name));
+    g.scene.traverse((o) => { for (const v of Object.values(o.material ?? {})) if (v?.isTexture) { if (!v.image?.width) throw new Error('empty texture in ' + f); tex.add(v.name); } });
+  }
+  return { nodes, files: files.length, textures: tex.size };
+};
+
+// The three bodies on the shared rig, one row per clip: this is how the app joins them.
+window.showAgents = async () => {
+  const r = new THREE.WebGLRenderer({ antialias: true });
+  r.setSize(1200, 640);
+  r.toneMapping = THREE.NeutralToneMapping;
+  document.body.append(r.domElement);
+  const s = new THREE.Scene();
+  s.background = new THREE.Color('#cfc8be');
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+  s.environmentIntensity = 0.7;
+  const sun = new THREE.DirectionalLight('#ffe2c0', 2.5);
+  sun.position.set(3, 5, 4);
+  s.add(sun);
+  const cam = new THREE.OrthographicCamera(-4.7, 4.7, 2.5, -2.5, 0.1, 50);
+  cam.position.set(4, 5, 10);
+  cam.lookAt(0, 0.62, 0);
+  let x = -4;
+  for (const [clip, t] of [['walk', 0.2], ['sit_idle', 2.0], ['write', 0.4]]) {
+    for (const b of ['anthropic', 'openai', 'google']) {
+      const rig = await get('agents/agent_rig.glb');
+      const body = (await get(`agents/body_${b}.glb`)).scene;
+      rig.scene.updateMatrixWorld(true);
+      rig.scene.getObjectByName('body').attach(body);
+      const mix = new THREE.AnimationMixer(rig.scene);
+      mix.clipAction(THREE.AnimationClip.findByName(rig.animations, clip)).play();
+      mix.setTime(t);
+      rig.scene.position.x = x;
+      x += 1.0;
+      s.add(rig.scene);
+    }
+  }
+  r.render(s, cam);
+};
+</script>
+<script type="module">
+// One row per clip, seven moments from start to end.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+window.showClips = async (rigFile, bodies, clips, cols, height, side) => {
+  document.body.replaceChildren();
+  const w = innerWidth, h = innerHeight;
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  r.setSize(w, h);
+  r.toneMapping = THREE.NeutralToneMapping;
+  document.body.append(r.domElement);
+  const s = new THREE.Scene();
+  s.background = new THREE.Color('#cfc8be');
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+  s.environmentIntensity = 0.7;
+  const sun = new THREE.DirectionalLight('#ffe2c0', 2.2);
+  sun.position.set(3, 5, 4);
+  s.add(sun);
+  const floor = new THREE.GridHelper(0.8, 2, '#8a8278', '#a8a096');
+  s.add(floor);
+  const rows = Math.ceil(clips.length / side), cw = w / (cols * side), ch = h / rows, k = height / ch;
+  const cam = new THREE.OrthographicCamera(-cw * k / 2, cw * k / 2, height / 2, -height / 2, 0.1, 50);
+  cam.position.set(4, 4.2, 8);
+  cam.lookAt(0, height * 0.36, 0);
+  r.autoClear = false;
+  r.setScissorTest(true);
+  for (let c = 0; c < clips.length; c++) {
+    const rig = await loader.loadAsync('/assets/models/' + rigFile);
+    if (bodies.length) {
+      const body = (await loader.loadAsync('/assets/models/' + bodies[c % bodies.length])).scene;
+      rig.scene.updateMatrixWorld(true);
+      rig.scene.getObjectByName('body').attach(body);
+    }
+    s.add(rig.scene);
+    const clip = THREE.AnimationClip.findByName(rig.animations, clips[c]);
+    const mix = new THREE.AnimationMixer(rig.scene);
+    const a = mix.clipAction(clip).setLoop(THREE.LoopOnce);
+    a.clampWhenFinished = true;
+    a.play();
+    for (let i = 0; i < cols; i++) {
+      mix.setTime(clip.duration * i / (cols - 1) * 0.999);
+      const x = ((Math.floor(c / rows)) * cols + i) * cw, y = h - (c % rows + 1) * ch;
+      r.setViewport(x, y, cw, ch);
+      r.setScissor(x, y, cw, ch);
+      r.clear();
+      r.render(s, cam);
+    }
+    s.remove(rig.scene);
+  }
+};
+</script>

@@ -1,0 +1,29 @@
+# Maintainer: Musabbarel <https://github.com/Musabbarel>
+# `npm run package` fills in pkgver and sha256sums.
+pkgname=agent-office
+pkgver=0.9.1
+pkgrel=1
+pkgdesc='A live 3D office for your AI coding agents, running entirely on localhost'
+arch=('any')
+url='https://github.com/Musabbarel/agent-office-app'
+license=('LicenseRef-agent-office')
+depends=('nodejs>=22.1')
+optdepends=('xdg-utils: open the office in a browser'
+            'git: leave git-ignored documents out of the list')
+options=('!strip')
+install=agent-office.install
+source=("$pkgname-$pkgver-linux.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver-linux.tar.gz")
+sha256sums=('71991aa343376c7938d8e54d55d319979dd50291e03ff053f73bc3dbe384019e')
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  local lib="$pkgdir/usr/lib/$pkgname"
+  install -d "$lib" "$pkgdir/usr/bin"
+  cp -r --no-preserve=ownership assets dist package.json "$lib/"
+  ln -s "../lib/$pkgname/dist/cli/main.js" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" THIRD-PARTY-NOTICES.md
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname/" README.md docs/agent-instructions.md
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user/" "share/$pkgname.service"
+  install -Dm644 -t "$pkgdir/usr/share/applications/" "share/$pkgname.desktop"
+  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+}

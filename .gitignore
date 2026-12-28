@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.agent-office/
+.env*
+*.log
+release/
