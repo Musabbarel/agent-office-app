@@ -32,7 +32,6 @@ The installer reads the latest release, so do not mark it as a pre-release.
 
 - **The public repository is `agent-office-app`. Development happens in a private one that must never be made public:** its old commits, backup branches and refs hold personal data. Publish only an export of the tracked files (`git archive HEAD`), committed on top of the public history. Never add the public repository as a remote of the private checkout.
 - **Sign the releases first.** `install.sh` only compares a checksum from the same place as the download, so it does not notice a replaced release.
-- The repository has no licence. Choose one, add `LICENSE` to the build and set `license=()` in `PKGBUILD`.
 - The provider logos in `assets/logos` are trademarks, used only to show which provider an agent belongs to. Check the owners' brand rules, or leave the folder out (letter badges are shown instead).
 
 ## AUR
@@ -52,4 +51,4 @@ The built folder is platform independent. Per platform these are missing:
 
 - **Windows:** a `.zip` and a PowerShell installer (or winget); a `.cmd` shim for `agent-office`; autostart through the Task Scheduler in place of the systemd unit (`src/cli/service.ts`); a PowerShell `t3` wrapper; a Start menu entry. Hook commands already have a Windows form (`hookCommand`). The local server racks stay Linux only.
 - **macOS:** a Homebrew formula or the tarball installer (`install.sh` refuses non-Linux, and needs `shasum -a 256` there); a launchd agent in place of the unit; the tarball must be built with GNU tar.
-- **npm:** publish the built folder (`npm publish release/agent-office-<version>`). Its `package.json` has no dependencies and needs `private` unset, which it already is. It needs a licence first. The hooks point into the global `node_modules`, so changing the Node version means running `agent-office init` again.
+- **npm:** publish the built folder (`npm publish release/agent-office-<version>`). Its `package.json` has no dependencies and needs `private` unset, which it already is. The hooks point into the global `node_modules`, so changing the Node version means running `agent-office init` again.

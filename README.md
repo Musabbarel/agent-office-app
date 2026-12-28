@@ -154,3 +154,9 @@ npm run typecheck
 | `src/cli` | `agent-office` commands, demo, shell integration |
 | `src/hooks` | Hook script and installer for each tool |
 | `web` | Three.js office |
+
+## Licence
+
+Copyright (C) 2026 Musabbarel. [GNU AGPL, version 3 or later](LICENSE): use, change and share it freely, but whoever distributes a changed version, or offers one over a network, must publish its source under the same licence. There is no warranty.
+
+The Claude, OpenAI and Gemini logos are trademarks of their owners and not covered by this licence ([sources](assets/logos/README.md)). Agent Office is not affiliated with or endorsed by them. Bundled libraries keep their own licences, listed in `THIRD-PARTY-NOTICES.md` of each release.

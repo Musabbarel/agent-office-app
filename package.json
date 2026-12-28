@@ -1,8 +1,10 @@
 {
   "name": "agent-office",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "description": "A live 3D isometric office for your AI coding agents, running entirely on localhost.",
+  "license": "AGPL-3.0-or-later",
+  "repository": "github:Musabbarel/agent-office-app",
   "type": "module",
   "engines": {
     "node": ">=22.18"

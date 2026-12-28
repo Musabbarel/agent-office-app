@@ -63,11 +63,11 @@ await node('hooks', { hook: 'src/hooks/hook.ts' });
 chmodSync(join(stage, 'dist', 'cli', 'main.js'), 0o755);
 
 cpSync(join(root, 'assets'), join(stage, 'assets'), { recursive: true, filter: (file) => !/[/\\]\./.test(file.slice(root.length - 1)) });
-cpSync(join(root, 'README.md'), join(stage, 'README.md'));
+for (const file of ['README.md', 'LICENSE']) cpSync(join(root, file), join(stage, file));
 mkdirSync(join(stage, 'docs'));
 cpSync(join(root, 'docs', 'agent-instructions.md'), join(stage, 'docs', 'agent-instructions.md'));
-const { version, description, type } = manifest;
-const own = { name: manifest.name, version, description, type, bin: { 'agent-office': 'dist/cli/main.js' }, engines: { node: NODE } };
+const { version, description, license, repository, type } = manifest;
+const own = { name: manifest.name, version, description, license, repository, type, bin: { 'agent-office': 'dist/cli/main.js' }, engines: { node: NODE } };
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify(own, null, 2)}\n`);
 
 const notices = [...bundled].sort().map((dependency) => {
