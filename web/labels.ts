@@ -59,6 +59,7 @@ export function titleOf(agent: SnapshotAgent): string {
 /** Name in bold with the model behind it, quieter. */
 export function nameAndModel(agent: SnapshotAgent): [HTMLElement, HTMLElement] {
   const name = document.createElement('b');
+  name.classList.toggle('golden-name', agent.golden === true);
   name.textContent = `${agent.name}${agent.role === 'lead' ? ' · Lead' : ''}`;
   const model = document.createElement('span');
   model.className = 'model';
@@ -89,7 +90,8 @@ export function branchMark(name: string): HTMLElement {
 /** The second line: the task's title, unless the agent needs the owner or has none. */
 export function taskLine(agent: SnapshotAgent, state: AgentState): string {
   const activity = agent.activity || STATES[state].label;
-  return STATES[state].group === 'waiting' ? activity : titleOf(agent) || activity;
+  const { group } = STATES[state];
+  return group === 'waiting' || group === 'hold' ? activity : titleOf(agent) || activity;
 }
 
 /**
@@ -151,8 +153,9 @@ const GAP = 7;
 /**
  * Greedy de-overlap: nudge a label upwards, and shrink it to its badge if that is not enough.
  * `blocked` are areas labels should keep off (left, top, right, bottom), such as the agents.
+ * Returns where the labels lie.
  */
-export function placeLabels(labels: Label[], zoomedOut: boolean, blocked: [number, number, number, number][] = []): void {
+export function placeLabels(labels: Label[], zoomedOut: boolean, blocked: [number, number, number, number][] = []): [number, number, number, number][] {
   const placed = [...blocked];
   const free = (l: number, t: number, r: number, b: number) =>
     placed.every(([pl, pt, pr, pb]) => r <= pl || l >= pr || b <= pt || t >= pb);
@@ -183,4 +186,5 @@ export function placeLabels(labels: Label[], zoomedOut: boolean, blocked: [numbe
     placed.push([x - width / 2, bottom - height - GAP, x + width / 2, bottom]);
     element.style.transform = `translate(${Math.round(x - width / 2)}px, ${Math.round(bottom - height)}px)`;
   }
+  return placed.slice(blocked.length);
 }

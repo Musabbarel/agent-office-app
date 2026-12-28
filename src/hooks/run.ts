@@ -106,8 +106,12 @@ function end(folder: string, id: string): void {
   // Work that had already stopped (interrupted, or silent long enough to be home) must not bring it back.
   const stopped = stored.state === 'idle' ||
     (stored.state !== 'waiting_for_user' && Date.now() - Date.parse(updated) > HOME_AFTER_MS);
-  const finished_at = stored.finished_at ?? (stopped && Date.parse(updated) ? updated : new Date().toISOString());
-  writeStatus(folder, id, { ...stored, finished_at, closed: true });
+  // A closed session waits for nothing any more: its work ends now.
+  const { waiting, ...rest } = stored;
+  const finished_at = waiting
+    ? new Date().toISOString()
+    : (stored.finished_at ?? (stopped && Date.parse(updated) ? updated : new Date().toISOString()));
+  writeStatus(folder, id, { ...rest, finished_at, closed: true });
 }
 
 /** Removes this hook's long-forgotten and leftover temp files, and files of crashed sessions. */

@@ -341,7 +341,7 @@ export class CritterLayer {
   set(critters: readonly Critter[]): boolean {
     this.critters = critters;
     const signature = critters
-      .map((c) => [c.id, c.x, c.y, c.z, c.rotation, c.clip, c.moving ? c.phase : '', c.coat].join('|'))
+      .map((c) => [c.id, c.x, c.y, c.z, c.rotation, c.clip, c.moving ? c.phase : '', c.coat, c.scale].join('|'))
       .join('\n');
     if (signature === this.signature) return false;
     this.signature = signature;
@@ -359,7 +359,7 @@ export class CritterLayer {
       place.set(c.x, c.ground + 0.014, c.z);
       turn.setFromEuler(euler.set(0, c.rotation, 0));
       if (c.kind === 'cat') scale.set(0.4, 1, 0.75);
-      else scale.set(0.66, 1, 0.34);
+      else scale.set(0.66, 1, 0.34).multiplyScalar(c.scale ?? 1);
       if (shadows < MAX_MASCOTS + MAX_CATS) this.shadows.setMatrixAt(shadows++, matrix.compose(place, turn, scale));
       scale.set(1, 1, 1);
 
@@ -378,7 +378,7 @@ export class CritterLayer {
         this.lifts.set(lift, mascots * 4);
         // A landing squashes it for a moment; the feet stay down.
         const squash = c.clip === 'land' ? Math.sin(c.phase * Math.PI) * 0.3 : 0;
-        scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6);
+        scale.set(1 + squash * 0.6, 1 - squash, 1 + squash * 0.6).multiplyScalar(c.scale ?? 1);
         // Turns over about its middle, going up and coming down again.
         const middle = MASCOT_HEIGHT / 2;
         place.set(c.x, c.y + middle * scale.y + Math.sin(flip * Math.PI) * 0.4 - (sitting ? 2 * PX : 0), c.z);
@@ -453,7 +453,8 @@ export class CritterLayer {
   /** Middles of the critters, for picking. */
   *positions(): Generator<{ id: string; x: number; y: number; z: number }> {
     for (const c of this.critters) {
-      if (c.kind === 'cat' && !this.model) continue;
+      // The giant takes no clicks: whoever stands behind it keeps them.
+      if ((c.kind === 'cat' && !this.model) || c.scale) continue;
       yield { id: c.id, x: c.x, y: c.y + (c.kind === 'cat' ? 0.18 : MASCOT_HEIGHT / 2), z: c.z };
     }
   }

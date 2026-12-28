@@ -30,7 +30,7 @@ async function requestServerSettings(
 }
 
 /** What an unset control shows; the others follow the quality level. */
-const DEFAULTS: Partial<Record<keyof Settings, string | boolean>> = { quality: 'auto', critters: true, animations: 'system', notify: false, sound: false };
+const DEFAULTS: Partial<Record<keyof Settings, string | boolean>> = { quality: 'auto', critters: true, surprises: true, animations: 'system', notify: false, sound: false };
 const NOTIFY_HELP = 'A desktop notification when an agent waits for you or fails.';
 
 export function setupSettings(

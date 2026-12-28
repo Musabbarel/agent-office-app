@@ -3,7 +3,7 @@ import { pieceOf } from '../src/office/catalog.ts';
 import { CELL } from '../src/office/config.ts';
 import { rng, type Random } from '../src/office/decor.ts';
 import { boxOfItem, boxOfRect, doorBox, isSolid, landingBox, seatsOf, surfaceOf, wallsOf, type Box } from '../src/office/geometry.ts';
-import { paint, type Grid, type Point } from '../src/office/nav.ts';
+import { flood, paint, type Grid, type Point } from '../src/office/nav.ts';
 import type { Floor, Item, Office } from '../src/office/schema.ts';
 import { floorsOf, lineOf, pointAt, route, type FloorInfo, type Line } from './choreography-floor.ts';
 import { deskSpot } from './office-scene.ts';
@@ -50,6 +50,16 @@ const PERCH_ROOM = 0.2;
 const HEAD_HEIGHT = 1;
 const MASCOT_MIDDLE = 0.175;
 
+/** The giant mascot of ten clicks. */
+export const GIANT_SECONDS = 30;
+export const GIANT_SCALE = 4;
+export const GROW_SECONDS = 3;
+const GIANT_SPEED = 2;
+const CAT_HURRY = 3;
+/** Room it keeps from walls, the roomiest first that still leaves a track of this many cells. */
+const WALL_ROOM = [1.15, 0.9, 0.7, 0.5, 0.35];
+const TRACK_CELLS = 60;
+
 // -----------------------------------------------------------------------------
 
 export type CritterKind = 'cat' | 'mascot';
@@ -83,6 +93,8 @@ export interface Critter {
   /** Mascot walk: metres run. Somersault and landing: 0..1. Everything else: seconds since it began. */
   phase: number;
   moving: boolean;
+  /** Times its size; absent is 1. */
+  scale?: number;
   /** Cat only: coat colour. */
   coat?: string;
 }
@@ -156,7 +168,7 @@ const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - 
 const oneOf = <T>(random: Random, list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
 
 /** Do the two stretches cross? */
-const crosses = (a: Point, b: Point, [x1, z1, x2, z2]: [number, number, number, number]): boolean => {
+export const crosses = (a: Point, b: Point, [x1, z1, x2, z2]: [number, number, number, number]): boolean => {
   const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number): number => Math.sign((qx - px) * (z - pz) - (qz - pz) * (x - px));
   return side(a[0], a[1], b[0], b[1], x1, z1) !== side(a[0], a[1], b[0], b[1], x2, z2)
     && side(x1, z1, x2, z2, a[0], a[1]) !== side(x1, z1, x2, z2, b[0], b[1]);
@@ -223,6 +235,40 @@ function masksOf(office: Office): Masks[] {
   });
 }
 
+const toWall = (x: number, z: number, [x1, z1, x2, z2]: [number, number, number, number]): number => {
+  const [dx, dz] = [x2 - x1, z2 - z1];
+  const u = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - x1 - dx * u, z - z1 - dz * u);
+};
+
+/** The floor a giant may run on: the largest connected stretch far enough from the walls. */
+function trackOf({ walk, walls }: Masks): Grid {
+  let best: Grid = walk;
+  for (const room of WALL_ROOM) {
+    const free = walk.free.map((ok, i) => Number(ok && walls.every((wall) => toWall(...centreOf(walk, i), wall) >= room)));
+    let largest: Uint8Array = new Uint8Array(free.length);
+    let size = 0;
+    const seen = new Uint8Array(free.length);
+    for (let i = 0; i < free.length; i++) {
+      if (!free[i] || seen[i]) continue;
+      const part = flood({ ...walk, free }, i);
+      const cells = part.reduce((sum, v, k) => ((seen[k]! |= v), sum + v), 0);
+      if (cells > size) [largest, size] = [part, cells];
+    }
+    if (size) best = { ...walk, free: largest };
+    if (size >= TRACK_CELLS) break;
+  }
+  return best;
+}
+
+interface Giant {
+  id: string;
+  from: number;
+  floor: number;
+  track: Grid;
+  cells: number[];
+}
+
 export class Critters {
   private office!: Office;
   private masks: Masks[] = [];
@@ -234,6 +280,7 @@ export class Critters {
   private started = false;
   /** At most one planned way per call. */
   private searched = false;
+  private big: Giant | null = null;
 
   constructor(office: Office, options: { seed?: number; reducedMotion?: boolean } = {}) {
     this.seed = options.seed ?? office.seed;
@@ -245,6 +292,7 @@ export class Critters {
   /** The office grew or was replaced. */
   setOffice(office: Office): void {
     if (office === this.office) return;
+    this.endGiant();
     this.office = office;
     this.masks = masksOf(office);
     for (const b of this.bodies) {
@@ -264,9 +312,87 @@ export class Critters {
   setReducedMotion(still: boolean): void {
     this.reducedMotion = still;
     if (!still) return;
+    this.endGiant();
     for (const b of this.bodies) {
       if (b.ground) [b.x, b.z] = this.freeSpot(b, b.floor, [b.x, b.z]);
       this.drop(b, this.now);
+    }
+  }
+
+  /** Makes a mascot giant for a while; false if it cannot be. */
+  giant(id: string, t: number): boolean {
+    const b = this.bodies.find((body) => body.id === id);
+    if (this.reducedMotion || this.big || b?.kind !== 'mascot') return false;
+    const track = trackOf(this.masks[b.floor]!);
+    const cells = [...track.free.keys()].filter((i) => track.free[i]);
+    if (!cells.length) return false;
+    this.big = { id, from: t, floor: b.floor, track, cells };
+    for (const o of this.bodies) {
+      if (o !== b && !(o.kind === 'cat' && o.floor === b.floor)) continue;
+      if (o.ground) [o.x, o.z] = this.freeSpot(o, o.floor, [o.x, o.z]);
+      this.drop(o, t);
+    }
+    return true;
+  }
+
+  get giantId(): string | null {
+    return this.big?.id ?? null;
+  }
+
+  /** Everybody back to normal at once. */
+  endGiant(): void {
+    const big = this.big;
+    if (!big) return;
+    this.big = null;
+    for (const b of this.bodies) {
+      if (b.id !== big.id && !(b.kind === 'cat' && b.floor === big.floor)) continue;
+      const { walk, stand } = this.masks[b.floor]!;
+      const i = cellOf(walk, b.x, b.z);
+      if (b.ground || i < 0 || !stand[i]) [b.x, b.z] = this.freeSpot(b, b.floor, [b.x, b.z]);
+      this.drop(b, this.now);
+    }
+  }
+
+  /** Races to a far spot of its track; first gets onto it over ordinary floor. */
+  private race(b: Body, t: number): void {
+    const { track, cells } = this.big!;
+    if (this.searched) return this.rest(b, t, 'idle', 0.05);
+    this.searched = true;
+    const here: Point = [b.x, b.z];
+    const i = cellOf(track, ...here);
+    const on = i >= 0 && track.free[i];
+    let to = centreOf(track, oneOf(b.random, cells));
+    for (let tries = 0; tries < 8; tries++) {
+      const other = centreOf(track, oneOf(b.random, cells));
+      if (on ? distance(other, here) > distance(to, here) : distance(other, here) < distance(to, here)) to = other;
+    }
+    const info = this.masks[b.floor]!.info;
+    const points = route(on ? { ...info, nav: { ...info.nav, grid: track } } : info, here, to);
+    if (!points) return this.rest(b, t, 'idle', 0.5);
+    const line = lineOf(points);
+    this.follow(b, t, [{ kind: 'walk', clip: 'walk', seconds: line.length / GIANT_SPEED, line, ground: 0 }]);
+  }
+
+  /** After the giant. */
+  private hunt(b: Body, t: number): void {
+    const giant = this.bodies.find((o) => o.id === this.big!.id)!;
+    if (this.searched) return this.rest(b, t, 'cat_sit', 0.05);
+    this.searched = true;
+    const spot = this.around(b, b.floor, [giant.x, giant.z], [], 0.2, 1.4);
+    const way = spot && this.way(b, b.floor, [b.x, b.z], b.floor, spot, CAT_HURRY);
+    if (way) this.follow(b, t, way);
+    else this.rest(b, t, 'cat_sit', 0.5);
+  }
+
+  /** A child plays with it: a resting cat stays where it is, a mascot hops along. */
+  linger(id: string, seconds: number): void {
+    const b = this.bodies.find((body) => body.id === id);
+    if (!b || this.reducedMotion || this.big?.id === id || b.ground || b.poke !== null) return;
+    if (b.kind === 'cat') {
+      if (b.seg.kind === 'rest') b.seg.seconds = Math.max(b.seg.seconds, this.now - b.start + seconds);
+    } else if (b.seg.kind !== 'jump' && b.seg.kind !== 'stairs') {
+      b.chase = null;
+      this.follow(b, this.now, [{ kind: 'act', clip: 'hop', seconds }]);
     }
   }
 
@@ -274,7 +400,7 @@ export class Critters {
   poke(id: string, t: number): CritterKind | null {
     const b = this.bodies.find((body) => body.id === id);
     if (!b) return null;
-    if (!this.reducedMotion && b.poke === null) {
+    if (!this.reducedMotion && b.poke === null && this.big?.id !== id) {
       this.settle(b, t);
       b.poke = t;
     }
@@ -284,6 +410,7 @@ export class Critters {
   step(t: number, agents: readonly CritterAgent[], present: number = agents.length): { critters: Critter[]; nextMove: number | null } {
     this.now = t;
     this.searched = false;
+    if (this.big && t >= this.big.from + GIANT_SECONDS) this.endGiant();
     this.populate(t, agents, present);
     this.started = true;
     let next = Infinity;
@@ -407,8 +534,8 @@ export class Critters {
   }
 
   /** Walks to `to`, by the stairs if it is on another floor. Null if there is no way. */
-  private way(b: Body, floor: number, from: Point, toFloor: number, to: Point): Segment[] | null {
-    const speed = b.kind === 'cat' ? CAT_SPEED : MASCOT_SPEED;
+  private way(b: Body, floor: number, from: Point, toFloor: number, to: Point, hurry = 1): Segment[] | null {
+    const speed = (b.kind === 'cat' ? CAT_SPEED : MASCOT_SPEED) * hurry;
     const walk = (level: number, a: Point, z: Point): Segment | null => {
       const points = route(this.masks[level]!.info, a, z);
       if (!points) return null;
@@ -449,6 +576,7 @@ export class Critters {
   private nextCat(b: Body, t: number, agents: readonly CritterAgent[]): void {
     const { random, seg } = b;
     const settle = (): void => (random() < 0.6 ? this.rest(b, t, 'cat_sleep', between(random, CAT_SLEEP)) : this.rest(b, t, 'cat_sit', between(random, CAT_SIT)));
+    if (this.big?.floor === b.floor) return this.hunt(b, t);
     if (seg.kind === 'walk') return settle();
     if (seg.clip === 'cat_sleep') return this.follow(b, t, [{ kind: 'act', clip: 'cat_stretch', seconds: STRETCH_SECONDS }]);
     if (this.searched) return this.rest(b, t, seg.clip, 0.05);
@@ -472,6 +600,7 @@ export class Critters {
     const { random, seg } = b;
     const act = (clip: CritterClip, seconds: number, turn = 0): void => this.follow(b, t, [{ kind: 'act', clip, seconds, turn }]);
     const pause = (): void => this.rest(b, t, random() < 0.3 ? 'sit' : 'idle', between(random, MASCOT_REST));
+    if (this.big?.id === b.id) return this.race(b, t);
     if (b.perch) return this.nextOnTop(b, t, agents);
     if (b.chase) {
       const { id, until } = b.chase;
@@ -712,6 +841,10 @@ export class Critters {
   private pose(b: Body, clip: CritterClip, phase: number, moving: boolean): Critter {
     const out: Critter = { id: b.id, kind: b.kind, floor: b.floor, x: b.x, y: b.y, z: b.z, ground: b.ground, rotation: b.rot, clip, phase, moving };
     if (b.coat) out.coat = b.coat;
+    if (this.big?.id === b.id) {
+      const u = Math.max(0, Math.min(1, Math.min(this.now - this.big.from, this.big.from + GIANT_SECONDS - this.now) / GROW_SECONDS));
+      out.scale = 1 + (GIANT_SCALE - 1) * u * u * (3 - 2 * u);
+    }
     return out;
   }
 }

@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pickName } from '../shared/names.ts';
+import { GOLDEN_NAMES, pickGoldenName, pickName } from '../shared/names.ts';
 import { privateDir, readRegular } from './config.ts';
 import type { AgentStatus } from '../shared/schema.ts';
 import { effectiveState, isForgotten } from '../shared/stale.ts';
@@ -17,6 +17,7 @@ const REMEMBERED = 500;
 type Person = AgentStatus & { worked_at: string };
 interface Entry {
   name: string;
+  golden?: true;
   /** The session that has a thread's name. */
   holder?: string;
 }
@@ -36,8 +37,11 @@ export class People {
   private readonly names = new Map<string, string>();
   /** A file that cannot be used is left alone; names then last as long as the server. */
   private writable = true;
+  private readonly random: () => number;
+  private readonly golden = new Set<string>();
 
-  constructor(projectPath: string) {
+  constructor(projectPath: string, random = Math.random) {
+    this.random = random;
     this.folder = join(projectPath, '.agent-office');
     this.file = join(this.folder, 'names.json');
     try {
@@ -45,7 +49,10 @@ export class People {
       const data = JSON.parse(readRegular(this.file, 256 * 1024)) as { names: Record<string, Entry> };
       const entries = Object.entries(data.names);
       if (!entries.every(([, e]) => typeof e.name === 'string' && e.name.length <= 80)) throw new Error('bad name');
-      this.entries = new Map(entries);
+      this.entries = new Map(entries.map(([key, entry]) => [key, {
+        name: entry.name, holder: entry.holder,
+        ...(entry.golden === true && GOLDEN_NAMES.includes(entry.name) && { golden: true }),
+      }]));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       this.writable = false;
@@ -55,6 +62,10 @@ export class People {
 
   nameOf(agent: Pick<AgentStatus, 'id' | 'name'>): string {
     return this.names.get(agent.id) ?? agent.name;
+  }
+
+  isGolden(id: string): boolean {
+    return this.golden.has(id);
   }
 
   /**
@@ -80,6 +91,7 @@ export class People {
       if (heir) for (const old of gone) heirs.set(old.id, heir.id);
     }
 
+    this.golden.clear();
     const shown = present.filter((a) => !heirs.has(a.id));
     const custom = (a: Person): boolean => !HOOKED.test(a.id) && !DEFAULT_NAMES.has(a.name);
     const taken = new Set(shown.filter(custom).map((a) => a.name));
@@ -107,16 +119,21 @@ export class People {
     for (const [agent, key] of [...keys].sort((a, b) => Number(this.entries.has(b[1])) - Number(this.entries.has(a[1])))) {
       const entry = this.entries.get(key);
       let name = entry?.name;
+      let golden = entry?.golden;
       if (!name || taken.has(name)) {
+        const remembered = new Set([...taken, ...[...this.entries.values()].map((e) => e.name)]);
+        const rare = entry ? undefined : pickGoldenName(agent, remembered, this.random);
+        golden = rare ? true : undefined;
         // Prefer a name nobody has had; once a pool is used up, one that is free now.
-        name = pickName(agent, new Set([...taken, ...[...this.entries.values()].map((e) => e.name)]));
+        name = rare ?? pickName(agent, remembered);
         if (/ \d+$/.test(name)) name = pickName(agent, taken);
       }
+      if (golden) this.golden.add(agent.id);
       taken.add(name);
       this.names.set(agent.id, name);
       const holder = key.startsWith('thread:') ? agent.id : undefined;
-      if (entry?.name !== name || entry.holder !== holder) {
-        this.entries.set(key, { name, ...(holder && { holder }) });
+      if (entry?.name !== name || entry.holder !== holder || entry.golden !== golden) {
+        this.entries.set(key, { name, ...(holder && { holder }), ...(golden && { golden }) });
         changed = true;
       }
     }
@@ -125,7 +142,7 @@ export class People {
   }
 
   private save(): void {
-    for (const key of [...this.entries.keys()].slice(0, -REMEMBERED)) this.entries.delete(key);
+    for (const [key] of [...this.entries].filter(([, entry]) => !GOLDEN_NAMES.includes(entry.name)).slice(0, -REMEMBERED)) this.entries.delete(key);
     if (!this.writable || isLink(this.folder) || isLink(this.file)) return;
     const temp = `${this.file}.${randomBytes(6).toString('hex')}.tmp`;
     try {

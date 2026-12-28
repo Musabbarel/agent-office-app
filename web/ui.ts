@@ -120,13 +120,14 @@ export function renderProjects(projects: ProjectRow[], current: string): void {
 
 /** Counts of the current office, except "waiting", which covers all of them: that one needs the user. */
 export function renderSummary(agents: Visible[], waiting: number): void {
-  const count: Record<StateGroup, number> = { working: 0, waiting: 0, idle: 0, home: 0 };
+  const count: Record<StateGroup, number> = { working: 0, waiting: 0, hold: 0, idle: 0, home: 0 };
   for (const { state } of agents) count[STATES[state].group]++;
   const here = count.waiting;
   count.waiting = waiting;
   for (const node of byId('counts').children) {
     setText(node.querySelector('b')!, String(count[(node as HTMLElement).dataset.group as StateGroup]));
   }
+  setHidden(byId('on-hold'), !count.hold);
   const button = byId<HTMLButtonElement>('next-waiting');
   if (button.disabled === waiting > 0) button.disabled = !waiting;
   setAttr(button, 'title', waiting ? `${here} in this office, ${waiting - here} in others. Show the next one.` : 'Nobody waits for you');
@@ -182,7 +183,8 @@ export function renderList(agents: Visible[], logos: string[], selected: string 
     }
     const [, name, badge, doing, on] = row.button.children as unknown as HTMLElement[];
     const parts = nameAndModel(agent);
-    if (name!.textContent !== parts.map((p) => p.textContent).join(' ')) name!.replaceChildren(parts[0], ' ', parts[1]);
+    if (name!.textContent !== parts.map((p) => p.textContent).join(' ') ||
+        name!.firstElementChild?.classList.contains('golden-name') !== (agent.golden === true)) name!.replaceChildren(parts[0], ' ', parts[1]);
     const home = STATES[state].group === 'home';
     setText(badge!, home ? '' : STATES[state].label);
     setHidden(badge!, home);
@@ -233,7 +235,9 @@ export function renderDetails(selected: Visible | undefined, agents: Visible[], 
     detailsMark = mark;
     card.querySelector('.slot')!.replaceChildren(logo(agent.provider, logos));
   }
-  setText(card.querySelector('h2')!, agent.name);
+  const heading = card.querySelector('h2')!;
+  setText(heading, agent.name);
+  heading.classList.toggle('golden-name', agent.golden === true);
   const badge = card.querySelector('.state')!;
   setText(badge, STATES[state].label);
   setAttr(badge, 'data-group', STATES[state].group);

@@ -27,6 +27,8 @@ export const agentStatusSchema = z.object({
   worktree: z.boolean().optional().catch(undefined),
   /** When the work ended: a finished turn, a stopped subagent or a closed session. New work removes it. */
   finished_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
+  /** The turn has ended, but the agent waits for its own command or for other agents. Only the kind is kept. */
+  waiting: z.enum(['command', 'result']).optional().catch(undefined),
   /** The T3 Code thread the session belongs to; never sent to the browser. */
   thread_id: z.string().min(1).max(200).optional().catch(undefined),
   /** The session has ended. */

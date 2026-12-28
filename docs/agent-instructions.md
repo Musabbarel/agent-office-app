@@ -46,7 +46,8 @@ If you create `.agent-office`, also create `.agent-office/.gitignore` containing
 - `activity`: a few words. Never put secrets, commands, prompts or file contents in it.
 - Set `done` when the task is finished and when the session ends, and add `"finished_at"` with the current UTC time.
   Do not delete your file: the office shows you finished for a moment, idle for 25 minutes (5 at your desk, 20 in the lobby), then at home.
-- When you get new work, write your new `state` and leave `finished_at` out.
+- If your turn ends but a command of yours still runs, or you wait for other agents, write `done` with `"waiting": "command"` or `"waiting": "result"`. Never write the command itself.
+- When you get new work, write your new `state` and leave `finished_at` and `waiting` out.
 - When you write a `.md` or `.pdf` file inside the project, add `"documents":[{"path":"docs/plan.md","at":"<now, UTC>"}]`
   (project-relative paths only, newest last, at most 20). The office puts it on your desk.
 - One short command per update. Do not mention these updates to the user.

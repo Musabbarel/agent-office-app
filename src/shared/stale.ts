@@ -1,10 +1,12 @@
 import type { AgentStatus } from './schema.ts';
-import type { AgentState, WritableState } from './states.ts';
+import { WAIT_STATES, type AgentState, type WritableState } from './states.ts';
 
 /** Unfinished and silent: shown as idle, then at home. */
 export const IDLE_AFTER_MS = 2 * 60_000;
 /** A command, or subagents at work, send nothing until they end; tools stop most commands after 10 minutes. */
 export const LONG_STEP_IDLE_AFTER_MS = 15 * 60_000;
+/** A wait for a command or a result is believed this long: a crashed or forgotten task never reports back. */
+export const WAIT_LIMIT_MS = 4 * 60 * 60_000;
 /** Idle (docs/extras.md 10): at its desk, then in the lobby, then at home. */
 export const LOBBY_AFTER_MS = 5 * 60_000;
 export const LOBBY_STAY_MS = 20 * 60_000;
@@ -41,7 +43,11 @@ export function workedAt(
   return beforeArrival(previous.worked_at, status) ? status.arrived_at! : previous.worked_at;
 }
 
-type Timed = Pick<AgentStatus, 'state' | 'updated_at' | 'finished_at' | 'arrived_at'> & { worked_at?: string };
+type Timed = Pick<AgentStatus, 'state' | 'updated_at' | 'finished_at' | 'arrived_at' | 'waiting'> & { worked_at?: string };
+
+/** Until when a wait is believed; undefined for an agent that waits for nothing of its own. */
+const waitEnds = (agent: Timed): number | undefined =>
+  agent.state === 'done' && agent.waiting ? Date.parse(agent.updated_at) + WAIT_LIMIT_MS : undefined;
 
 /** Whether this moment is not after the session opened, so that it says nothing about the session now. */
 export const beforeArrival = (at: string, agent: Pick<AgentStatus, 'arrived_at'>): boolean =>
@@ -49,6 +55,9 @@ export const beforeArrival = (at: string, agent: Pick<AgentStatus, 'arrived_at'>
 
 /** When the agent's work ended, or undefined while it has not. */
 function finishedAt(agent: Timed): string | undefined {
+  // A wait that is given up ends the work then, so the usual idle times follow it.
+  const end = waitEnds(agent);
+  if (end !== undefined) return new Date(end).toISOString();
   const at = agent.finished_at ?? (agent.state === 'done' ? (agent.worked_at ?? agent.updated_at) : undefined);
   // Closing a session that did nothing since it opened ends no work: nothing to celebrate.
   return at && beforeArrival(at, agent) ? undefined : at;
@@ -73,6 +82,8 @@ export function homeAt(agent: Timed): number {
 /** The state to display. */
 export function effectiveState(agent: Timed, now: number = Date.now()): AgentState {
   if (now > homeAt(agent)) return 'home';
+  const end = waitEnds(agent);
+  if (end !== undefined) return now <= end ? WAIT_STATES[agent.waiting!] : 'idle';
   const finished = finishedAt(agent);
   if (finished) {
     if (now - Date.parse(finished) > DONE_SHOW_MS) return 'idle';

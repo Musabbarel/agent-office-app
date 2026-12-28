@@ -5,6 +5,8 @@ export interface Settings extends SceneEffects {
   quality?: QualityMode;
   /** Cats and mascots; on unless turned off. */
   critters?: boolean;
+  /** Little jokes and visitors in the office; on unless turned off. */
+  surprises?: boolean;
   /** 'system' (default) follows the system's wish for reduced motion. */
   animations?: 'system' | 'always';
   /** Desktop notification and chime when an agent needs the user; both off unless turned on. */
@@ -24,13 +26,14 @@ export function parseSettings(text: string | null): Settings {
   } catch {
     return {};
   }
-  const { quality, glow, agentShadows, particles, critters, animations, notify, sound } = stored;
+  const { quality, glow, agentShadows, particles, critters, surprises, animations, notify, sound } = stored;
   return {
     ...(QUALITY.includes(quality as string) && { quality: quality as QualityMode }),
     ...(GLOW.includes(glow as string) && { glow: glow as SceneEffects['glow'] }),
     ...(typeof agentShadows === 'boolean' && { agentShadows }),
     ...(typeof particles === 'boolean' && { particles }),
     ...(typeof critters === 'boolean' && { critters }),
+    ...(typeof surprises === 'boolean' && { surprises }),
     ...((animations === 'system' || animations === 'always') && { animations }),
     ...(typeof notify === 'boolean' && { notify }),
     ...(typeof sound === 'boolean' && { sound }),

@@ -32,6 +32,7 @@
     <div id="counts" class="surface" role="group" aria-label="Summary">
       <span data-group="working" title="Working in this office"><b>0</b> working</span>
       <button type="button" id="next-waiting" data-group="waiting" aria-live="polite" disabled><b>0</b> waiting<span class="long"> for you</span></button>
+      <span id="on-hold" data-group="hold" title="Waiting for a command or a result in this office" hidden><b>0</b> on hold</span>
       <span data-group="idle" title="Idle in this office"><b>0</b> idle</span>
       <span data-group="home" title="At home"><b>0</b> <span class="long">at </span>home</span>
     </div>
@@ -220,6 +221,10 @@
     <div class="toggle">
       <label><input type="checkbox" name="critters" aria-describedby="help-critters"> Cats and mascots</label>
       <p id="help-critters">Office cats and little mascots that roam around; they keep the picture moving.</p>
+    </div>
+    <div class="toggle">
+      <label><input type="checkbox" name="surprises" aria-describedby="help-surprises"> Surprises</label>
+      <p id="help-surprises">Little jokes and visitors in the office. They change nothing about your agents.</p>
     </div>
     <fieldset aria-describedby="help-animations">
       <legend>Animations</legend>

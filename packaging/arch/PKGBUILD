@@ -1,7 +1,7 @@
 # Maintainer: Musabbarel <https://github.com/Musabbarel>
 # `npm run package` fills in pkgver and sha256sums.
 pkgname=agent-office
-pkgver=0.11.0
+pkgver=0.12.0
 pkgrel=1
 pkgdesc='A live 3D office for your AI coding agents, running entirely on localhost'
 arch=('any')
@@ -13,7 +13,7 @@ optdepends=('xdg-utils: open the office in a browser'
 options=('!strip')
 install=agent-office.install
 source=("$pkgname-$pkgver-linux.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver-linux.tar.gz")
-sha256sums=('cd1777159097d7251cf5ee81d5c6f503f99bd9a04c4c0a7e4929f388ba6fd29e')
+sha256sums=('cd0b9b19baf4278145ea9131ce48b005f83df451d6d3bc4bd9e1037446773e25')
 
 package() {
   cd "$srcdir/$pkgname-$pkgver"

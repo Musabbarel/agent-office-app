@@ -27,6 +27,8 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { rawNodeName, type AssetLibrary, type LoadedRigData } from './assets.ts';
+import type { VisitorPose } from '../chatgpt3.ts';
+import { disposeSurpriseMeshes, visitorGear } from './surprises.ts';
 import { DECAL_LAYER } from './layered-renderer.ts';
 import type {
   AgentProvider,
@@ -38,6 +40,7 @@ import type {
 
 export const SEAT_HEIGHT = 0.46;
 export const WALK_SPEED = 0.53;
+const CHILD_SCALE = 0.5;
 const CROSSFADE_SECONDS = 0.2;
 
 const NON_LOOP_CLIPS = new Set(['sit_down', 'stand_up', 'wave_bye', 'done_jump']);
@@ -119,6 +122,7 @@ interface AgentInstance {
   heat: number;
   visible: boolean;
   walking: boolean;
+  child: boolean;
 }
 
 function disposeSkeleton(inst: AgentInstance): void {
@@ -213,6 +217,11 @@ export class AgentLayer {
   private lastSignature = '';
 
   private still = false;
+  private visitor: AgentInstance | null = null;
+  private gear: ReturnType<typeof visitorGear> | null = null;
+  private visitorClip: VisitorPose['clip'] | null = null;
+  private visitorHand: Object3D | null = null;
+  private readonly broomGrip = new Vector3();
 
   constructor() {
     this.group.name = 'live_agents';
@@ -439,22 +448,22 @@ export class AgentLayer {
   }
 
   getTotalCount(): number {
-    return this.agents.size;
+    return [...this.agents.values()].filter((a) => !a.child).length;
   }
 
-  private getMaterial(provider: AgentProvider, status: AgentVisualStatus, heat: number): MeshStandardMaterial {
+  private getMaterial(provider: AgentProvider, status: AgentVisualStatus, heat: number, faded = false): MeshStandardMaterial {
     const qHeat = Math.round(Math.max(0, Math.min(1, heat)) * 10);
-    const key = `${provider}|${status}|${qHeat}`;
+    const key = `${provider}|${status}|${qHeat}|${faded}`;
     const existing = this.materialPool.get(key);
     if (existing) return existing;
 
     const h = qHeat / 10;
-    const body = new Color(PROVIDER_STYLES[provider].base);
-    const rim = new Color(PROVIDER_STYLES[provider].rim).lerp(HEAT_RIM, h * 0.7);
+    const body = new Color(faded ? '#a8a49c' : PROVIDER_STYLES[provider].base);
+    const rim = new Color(faded ? '#b8b2a6' : PROVIDER_STYLES[provider].rim).lerp(HEAT_RIM, h * 0.7);
     // Own light: enough to stay readable in a dark corner, not enough to bleach the colour.
     const self = (status === 'idle' ? 0.16 : 0.24) + h * 0.2;
 
-    const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0 });
+    const mat = new MeshStandardMaterial({ vertexColors: true, roughness: faded ? 0.94 : 0.42, metalness: 0 });
     const relief = this.providerNormalMap.get(provider);
     if (relief) {
       mat.normalMap = relief.map;
@@ -466,13 +475,14 @@ export class AgentLayer {
       shader.uniforms['uSelf'] = { value: self };
       shader.uniforms['uHeat'] = { value: h };
       shader.uniforms['uHot'] = { value: HEAT_RED };
+      shader.uniforms['uFaded'] = { value: faded ? 1 : 0 };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aPart;\nvarying float vPart;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;');
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform vec3 uBody;\nuniform vec3 uRim;\nuniform float uSelf;\nuniform float uHeat;\nuniform vec3 uHot;\nvarying float vPart;',
+          '#include <common>\nuniform vec3 uBody;\nuniform vec3 uRim;\nuniform float uSelf;\nuniform float uHeat;\nuniform vec3 uHot;\nuniform float uFaded;\nvarying float vPart;',
         )
         .replace(
           '#include <color_fragment>',
@@ -482,7 +492,8 @@ export class AgentLayer {
           // Heat rises like in a thermometer: mixing red into a whole green body would only turn it grey.
           float level = 1.0 - uHeat * 1.2;
           vec3 bodyColor = mix(uBody, uHot, smoothstep(level - 0.12, level + 0.12, fract(vPart) / 0.9));
-          diffuseColor.rgb *= mix(mix(vec3(1.0), bodyColor, isBody), uRim, isRim);`,
+          diffuseColor.rgb *= mix(mix(vec3(1.0), bodyColor, isBody), uRim, isRim);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), uFaded);`,
         )
         // The relief belongs to the body only; limbs and rim share the draw but not the texture.
         .replace(
@@ -492,12 +503,12 @@ export class AgentLayer {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += diffuseColor.rgb * (uSelf * isBody + 0.45 * isRim + 0.06);`,
+          totalEmissiveRadiance += diffuseColor.rgb * (1.0 - uFaded) * (uSelf * isBody + 0.45 * isRim + 0.06);`,
         )
         // The camera is orthographic: the view direction is the z axis everywhere.
         .replace(
           '#include <opaque_fragment>',
-          `outgoingLight += uRim * pow(1.0 - clamp(normal.z, 0.0, 1.0), 3.0) * 0.55 * max(isBody, 0.25);
+          `outgoingLight += (1.0 - uFaded) * uRim * pow(1.0 - clamp(normal.z, 0.0, 1.0), 3.0) * 0.55 * max(isBody, 0.25);
           #include <opaque_fragment>`,
         );
     };
@@ -505,7 +516,7 @@ export class AgentLayer {
     return mat;
   }
 
-  private createAgentInstance(input: SceneAgentInput): AgentInstance {
+  private createAgentInstance(input: SceneAgentInput, faded = false): AgentInstance {
     const root = new Group();
     root.name = `agent_${input.id}`;
 
@@ -551,9 +562,10 @@ export class AgentLayer {
       heat: input.heat ?? 0,
       visible: true,
       walking: false,
+      child: input.child ?? false,
     };
 
-    this.applyMaterials(inst);
+    if (inst.mesh) inst.mesh.material = this.getMaterial(inst.provider, inst.status, inst.heat, faded);
     return inst;
   }
 
@@ -614,12 +626,13 @@ export class AgentLayer {
     this.still = still;
     this.lastSignature = '';
     for (const inst of this.agents.values()) inst.activeClip = null;
+    if (this.visitor) this.visitor.activeClip = null;
   }
 
   setAgents(inputs: readonly SceneAgentInput[]): boolean {
     const signature = inputs
       .map((a) =>
-        [a.id, a.provider, a.x, a.y, a.z, a.rotation, a.clip, a.status, a.heat, a.color, a.rate].join('|'),
+        [a.id, a.provider, a.x, a.y, a.z, a.rotation, a.clip, a.status, a.heat, a.color, a.rate, a.child].join('|'),
       )
       .join('\n');
     if (signature === this.lastSignature) return false;
@@ -635,6 +648,7 @@ export class AgentLayer {
     const ringColor = new Color();
 
     let visIdx = 0;
+    let guests = 0;
     let walkingAny = false;
 
     for (const given of inputs) {
@@ -671,19 +685,23 @@ export class AgentLayer {
       }
 
       inst.root.position.set(input.x, input.y ?? 0, input.z);
+      inst.root.scale.setScalar(inst.child ? CHILD_SCALE : 1);
+      if (inst.child) guests++;
       inst.root.quaternion.setFromAxisAngle(UP, input.rotation ?? 0);
       this.setAgentClip(inst, input.clip, input.phase, input.rate);
       if (inst.walking) walkingAny = true;
 
       // Contact shadow & glowing ring stay flat on top of floor/rugs under (x, z).
-      const floorY = input.y ?? 0;
+      // A crouching child sinks; its shadow stays on the floor.
+      const floorY = Math.max(0, input.y ?? 0);
       floorP.set(input.x, floorY + 0.014, input.z);
+      floorS.setScalar(inst.child ? CHILD_SCALE : 1);
       floorM.compose(floorP, floorQ, floorS);
       this.shadowInst.setMatrixAt(visIdx, floorM);
 
       floorP.set(input.x, floorY + 0.016, input.z);
       const ringScale = status === 'working' ? 1.06 : status === 'waiting' ? 1.12 : 0.96;
-      floorS.set(ringScale, 1, ringScale);
+      floorS.set(ringScale, 1, ringScale).multiplyScalar(inst.child ? 0 : 1);
       floorM.compose(floorP, floorQ, floorS);
       floorS.set(1, 1, 1);
       this.ringInst.setMatrixAt(visIdx, floorM);
@@ -715,7 +733,7 @@ export class AgentLayer {
       }
     }
 
-    this.visibleCount = visIdx;
+    this.visibleCount = visIdx - guests;
     this.anyWalking = walkingAny;
     this.shadowInst.count = visIdx;
     this.ringInst.count = visIdx;
@@ -725,8 +743,65 @@ export class AgentLayer {
     return true;
   }
 
+  /** Reuses the rig and body without enrolling the visitor in the agent layer's roster. */
+  setVisitor(pose: VisitorPose | null): void {
+    if (!pose) {
+      if (this.visitor) this.visitor.root.visible = false;
+      this.visitorClip = null;
+      return;
+    }
+    if (!this.visitor) {
+      this.visitor = this.createAgentInstance({ id: 'visitor', provider: 'openai', status: 'idle', x: 0, z: 0 }, true);
+      this.gear = visitorGear();
+      let body: Object3D = this.visitor.root;
+      this.visitor.root.traverse((node) => {
+        const name = rawNodeName(node);
+        if (name === 'body') body = node;
+        if (name === 'hand_r') this.visitorHand = node;
+      });
+      body.add(this.gear.apron);
+      this.visitor.root.add(this.gear.broom);
+    }
+    const { root } = this.visitor;
+    const { apron, broom } = this.gear!;
+    root.visible = true;
+    root.position.set(pose.point[0], pose.y - (pose.clip === 'sit_idle' ? 0.31 : 0), pose.point[1]);
+    root.rotation.y = pose.rotation;
+    apron.visible = broom.visible = pose.cleaner;
+    const sweep = pose.dust === null ? 0 : Math.sin(pose.dust * Math.PI * 2);
+    broom.position.set(-0.32 + sweep * 0.12, pose.clip === 'sit_idle' ? 0.35 : 0.055, 0.31);
+    broom.rotation.set(-0.24, 0, -0.31 + sweep * 0.27);
+    if (this.visitorClip !== pose.clip || this.visitor.activeClip === null) {
+      this.visitor.mixer.stopAllAction();
+      this.visitor.activeAction = null;
+      this.visitor.activeClip = null;
+      this.setAgentClip(this.visitor, pose.clip, pose.clip === 'sit_idle' ? 1.5 : undefined, pose.cleaner ? 0.72 : 1);
+      this.visitorClip = pose.clip;
+    }
+  }
+
+  get visitorMoving(): boolean {
+    return this.visitorClip !== null && this.visitorClip !== 'sit_idle';
+  }
+
+  visitorHead(out: Vector3): Vector3 | null {
+    const visitor = this.visitor;
+    if (!visitor?.root.visible) return null;
+    if (visitor.labelAnchor) return visitor.labelAnchor.getWorldPosition(out);
+    return out.copy(visitor.root.position).add(new Vector3(0, 1.1, 0));
+  }
+
   update(dt: number): void {
     if (this.still) return;
+    if (this.visitorMoving) this.visitor?.mixer.update(dt);
+    const broom = this.gear?.broom;
+    if (this.visitor?.root.visible && this.visitorHand && broom?.visible) {
+      this.visitorHand.getWorldPosition(this.broomGrip);
+      this.visitor.root.worldToLocal(this.broomGrip);
+      // The bristles stay on the floor, with the handle tilted toward the rig's hand.
+      broom.position.x = this.broomGrip.x + Math.sin(broom.rotation.z) * 0.48;
+      broom.position.z = this.broomGrip.z - Math.sin(broom.rotation.x) * 0.48;
+    }
     for (const inst of this.agents.values()) {
       if (inst.visible) {
         inst.mixer.update(dt);
@@ -737,7 +812,7 @@ export class AgentLayer {
   *positions(): Generator<{ id: string; x: number; y: number; z: number }> {
     for (const inst of this.agents.values()) {
       const { x, y, z } = inst.root.position;
-      if (inst.visible) yield { id: inst.id, x, y, z };
+      if (inst.visible && !inst.child) yield { id: inst.id, x, y, z };
     }
   }
 
@@ -757,6 +832,13 @@ export class AgentLayer {
   }
 
   dispose(): void {
+    if (this.visitor && this.gear) {
+      disposeSurpriseMeshes(this.gear.apron);
+      disposeSurpriseMeshes(this.gear.broom);
+      this.visitor.mixer.stopAllAction();
+      disposeSkeleton(this.visitor);
+      this.visitor.root.removeFromParent();
+    }
     for (const inst of this.agents.values()) {
       inst.mixer.stopAllAction();
       disposeSkeleton(inst);

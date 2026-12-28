@@ -291,3 +291,23 @@ describe('choreography', () => {
     expect(average).toBeLessThan(1);
   });
 });
+
+it('sends an agent on hold to the lobby after a few seconds, and back to its desk when it works', () => {
+  const office = officeOf('brick_loft_island');
+  const c = new Choreography({ seed: 1 });
+  c.setOffice(office);
+  c.update(team(3, 'coding'), 0);
+  const desk = c.poses(0).find((p) => p.id === 'a1')!;
+  c.update(team(3, (i) => (i === 1 ? 'waiting_command' : 'coding')), 1);
+  const run = (from: number): ChoreoPose => {
+    let pose = desk;
+    for (let t = from; t < from + 40; t += 0.25) pose = c.poses(t).find((p) => p.id === 'a1')!;
+    return pose;
+  };
+  const sofa = run(1);
+  expect([sofa.clip, sofa.moving]).toEqual(['sit_idle', false]);
+  expect(Math.hypot(sofa.x - desk.x, sofa.z - desk.z)).toBeGreaterThan(1);
+  c.update(team(3, 'coding'), 50);
+  const back = run(50);
+  expect([back.clip, back.x, back.z]).toEqual(['code', desk.x, desk.z]);
+});

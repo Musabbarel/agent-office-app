@@ -1,3 +1,5 @@
+import type { VisitorPose } from '../chatgpt3.ts';
+import { disposeSurpriseMeshes, SurpriseLayer } from './surprises.ts';
 import { Matrix4, Vector3, type Texture } from 'three';
 import { onMotionChange, reducedMotion } from '../motion.ts';
 import type { Critter } from '../critters.ts';
@@ -118,6 +120,7 @@ function rememberAutoLevel(level: QualityLevel): void {
 export class OfficeScene {
   private readonly critters = new CritterLayer();
   private readonly flames = new FlameLayer();
+  private readonly surprises = new SurpriseLayer();
   private crittersReady: Promise<void> | undefined;
   /** Critters or flames changed: a frame is due, at the rate of the seated agents. */
   private extrasDirty = false;
@@ -197,7 +200,7 @@ export class OfficeScene {
     this.agents = new AgentLayer();
 
     this.layered.staticScene.add(this.lighting.staticGroup);
-    this.layered.liveScene.add(this.lighting.liveGroup, this.agents.group, this.critters.group, this.flames.group, this.things.lit);
+    this.layered.liveScene.add(this.lighting.liveGroup, this.agents.group, this.critters.group, this.flames.group, this.things.lit, this.surprises.group);
     this.layered.particleScene.add(this.particles.points);
     this.layered.propScene.add(this.props.group, this.things.flat, this.clocks.group, this.weather.group);
     this.stopMotion = onMotionChange(this.onMotion);
@@ -427,6 +430,28 @@ export class OfficeScene {
   /** Full list of agents of this view; cheap to call every frame. */
   setAgents(agents: readonly SceneAgentInput[]): void {
     if (this.agents.setAgents(agents)) this.agentsDirty = true;
+  }
+
+  setVisitor(pose: VisitorPose | null): void {
+    if (this.surprises.setVisitor(pose)) this.extrasDirty = true;
+    this.agents.setVisitor(pose);
+  }
+
+  visitorPosition(lift = 0): { x: number; y: number } | null {
+    const head = this.agents.visitorHead(this.tmpHead);
+    return head && this.projectToScreen(head.x, head.y + lift, head.z);
+  }
+
+  clearSparkles(): void {
+    if (this.surprises.clearSparkles()) this.extrasDirty = true;
+  }
+
+  sparkle(id: string): void {
+    const head = this.agents.getAgentHeadWorld(id, this.tmpHead);
+    if (head && !reducedMotion()) {
+      this.surprises.shine(head.x, head.y - 0.35, head.z);
+      this.extrasDirty = true;
+    }
   }
 
   /** The cat and the mascots of this view. */
@@ -688,7 +713,7 @@ export class OfficeScene {
       const baking = this.layered.isStaticBusy();
       const activity: SceneActivity = moving
         ? 'moving'
-        : this.critters.hasMoving() && !reducedMotion()
+        : (this.critters.hasMoving() || this.agents.visitorMoving || this.surprises.moving) && !reducedMotion()
           ? 'critters'
           : this.extrasDirty || (this.agents.getVisibleCount() > 0 && !reducedMotion())
             ? 'animating'
@@ -715,6 +740,7 @@ export class OfficeScene {
       const timeSec = tMs * 0.001;
       this.agents.update(dt);
       this.critters.update(dt);
+      this.surprises.update(dt, reducedMotion());
       this.flames.update(dt);
       this.weather.update(dt);
       this.things.update(dt, reducedMotion());
@@ -758,6 +784,7 @@ export class OfficeScene {
     this.stopMotion?.();
     this.agents.dispose();
     this.critters.dispose();
+    disposeSurpriseMeshes(this.surprises.group);
     this.flames.dispose();
     this.lighting.dispose();
     this.envTexture?.dispose();

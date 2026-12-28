@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { DOCUMENT_FILE } from '../shared/documents.ts';
 import { MILESTONES, type Milestone } from '../shared/extras.ts';
 import type { AgentStatus, Provider } from '../shared/schema.ts';
-import type { WritableState } from '../shared/states.ts';
+import { STATES, WAIT_STATES, type Wait, type WritableState } from '../shared/states.ts';
 import { milestonesIn } from './milestones.ts';
 
 export const TOOLS = ['claude-code', 'codex', 'antigravity', 'gemini-cli', 'opencode', 'cursor'] as const;
@@ -18,6 +18,8 @@ export type Change =
       kind: 'set';
       id: string;
       parentId: string | null;
+      /** The turn ended with something of its own still to come. */
+      waiting?: Wait;
       /** Missing name or model means "keep the stored one". */
       name?: string;
       model?: string;
@@ -79,6 +81,23 @@ export function providerFor(tool: Tool, model: string): Provider {
   if (tool === 'opencode' || tool === 'cursor') return tool;
   if (/claude/i.test(model)) return 'anthropic';
   return /gpt|openai|^o\d/i.test(model) ? 'openai' : 'google';
+}
+
+/** Claude Code's task types. Left out: its own housekeeping, and teammates, which stay listed while they idle. */
+const WAIT_OF: Record<string, Wait> = {
+  shell: 'command', monitor: 'command', 'MCP task': 'command', subagent: 'result', workflow: 'result', 'cloud session': 'result',
+};
+
+/** What a turn that just ended still waits for. Reads only the kind: commands and prompts hold secrets. */
+function waitsFor(tool: Tool, event: Json): Wait | undefined {
+  // Antigravity only says that something is still running.
+  if (tool === 'antigravity') return event.fullyIdle === false ? 'command' : undefined;
+  if (tool !== 'claude-code') return;
+  const tasks = Array.isArray(event.background_tasks) ? event.background_tasks : [];
+  const kinds = tasks.map((task) => WAIT_OF[text(object(task).type)]);
+  if (kinds.includes('result')) return 'result';
+  // Timers and scheduled wake-ups.
+  return kinds.includes('command') || (Array.isArray(event.session_crons) && event.session_crons.length) ? 'command' : undefined;
 }
 
 /** Never returns prompt text, commands or file contents: those can hold secrets. */
@@ -244,7 +263,12 @@ export function mapHook(tool: Tool, input: unknown): Change | null {
     case 'Stop':
     case 'AfterAgent':
       if (event.terminationReason === 'ERROR') return set('error', 'Turn failed');
-      return subagent ? set('reporting', 'Reporting back', true) : set('done', 'Done');
+      if (subagent) return set('reporting', 'Reporting back', true);
+      {
+        const waiting = waitsFor(tool, event);
+        if (!waiting) return set('done', 'Done');
+        return { ...set('done', STATES[WAIT_STATES[waiting]].label), waiting } as Change;
+      }
     case 'StopFailure':
       return set('error', 'Turn failed');
     case 'Interrupt':
@@ -271,7 +295,9 @@ export function buildStatus(
   }
   // Hooks write these two only when work ends. Repeats and later idle writes keep the first time.
   const ends = change.state === 'done' || change.state === 'reporting';
-  const finished = !change.arrived && (ends || change.state === 'idle') ? text(stored.finished_at) || (ends ? now.toISOString() : '') : '';
+  // A wait was not the end of the work: what follows it ends the work anew.
+  const before = stored.waiting ? '' : text(stored.finished_at);
+  const finished = !change.arrived && (ends || change.state === 'idle') ? before || (ends ? now.toISOString() : '') : '';
   const arrived = change.arrived ? now.toISOString() : text(stored.arrived_at);
   // The newest 20; older ones stay listed by the server while it runs.
   const documents = new Map<string, string>();
@@ -293,6 +319,7 @@ export function buildStatus(
     ...(change.branch && { branch: change.branch }),
     ...(change.worktree && { worktree: true }),
     ...(finished && { finished_at: finished }),
+    ...(change.waiting && { waiting: change.waiting }),
     ...(arrived && { arrived_at: arrived }),
     ...(Object.keys(milestones).length && { milestones }),
     ...(change.delegated && { delegated: true }),

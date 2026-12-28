@@ -2,7 +2,7 @@ import type { Catalog } from '../../src/office/catalog.ts';
 import { generateOffice, type Choice } from '../../src/office/generate.ts';
 import { ensureSeats, type Team } from '../../src/office/grow.ts';
 import { ensureRacks } from '../../src/office/racks.ts';
-import type { HistoryRecord, TaskBoard } from '../../src/shared/extras.ts';
+import { GOLDEN_TROPHY, type HistoryRecord, type TaskBoard } from '../../src/shared/extras.ts';
 import { HEAT } from '../../src/shared/heat.ts';
 import { type LogEntry, parseLogbook } from '../../src/shared/logbook.ts';
 import type { OfficeMessage, ProjectInfo, Snapshot, SnapshotAgent } from '../../src/shared/protocol.ts';
@@ -37,6 +37,7 @@ interface Cue {
   state: WritableState;
   activity: string;
   idleFor?: number;
+  waiting?: 'command' | 'result';
   busyFor?: number;
 }
 
@@ -75,7 +76,7 @@ const beats: Cue[][] = [
   ],
   [
     { id: 'beacon', state: 'done', activity: 'Keyboard navigation checks passed' },
-    { id: 'wake', state: 'done', activity: 'Timetable checks passed' },
+    { id: 'wake', state: 'done', activity: 'Waiting for a command', waiting: 'command' },
   ],
   [
     { id: 'glint', state: 'reporting', activity: 'Sharing the draft guide with the lead' },
@@ -111,7 +112,10 @@ const beats: Cue[][] = [
     { id: 'prism', state: 'coding', activity: 'Adding the constellation label toggle' },
     { id: 'glint', state: 'idle', activity: 'Taking a break in the lobby', idleFor: lobby },
   ],
-  [{ id: 'orbit', state: 'idle', activity: 'Taking a break after the benchmark', idleFor: lobby }],
+  [
+    { id: 'orbit', state: 'idle', activity: 'Taking a break after the benchmark', idleFor: lobby },
+    { id: 'sprout', state: 'done', activity: 'Waiting for a result', waiting: 'result' },
+  ],
   [
     { id: 'beacon', state: 'reading', activity: 'Reviewing the constellation toggle' },
     { id: 'moss', state: 'idle', activity: 'Taking a break after the calendar release', idleFor: lobby },
@@ -165,15 +169,15 @@ export function createStory(start: number, catalog: Catalog) {
   const diaries: Record<string, LogEntry[]> = {};
   let beat = 0;
 
-  function add(project: string, id: string, name: string, provider: Provider, title: string, parent_id: string | null = null, model = models[provider].model) {
+  function add(project: string, id: string, name: string, provider: Provider, title: string, parent_id: string | null = null, model = models[provider].model, golden?: true) {
     (agents[project] ??= []).push({
-      id, name, provider, ...models[provider], model, title, project, parent_id, team_id: null,
+      id, name, provider, ...models[provider], model, ...(golden && { golden }), title, project, parent_id, team_id: null,
       role: parent_id ? 'subagent' : 'lead', state: 'idle', activity: '', updated_at: at, worked_at: at, busy_since: null,
     });
   }
 
   add(planetarium, 'prism', 'Prism', 'anthropic', 'Prepare the night-sky preview', null, 'claude-opus-5-6');
-  add(planetarium, 'orbit', 'Orbit', 'openai', 'Speed up the star catalogue', 'prism');
+  add(planetarium, 'orbit', 'Arthur Morgan', 'openai', 'Speed up the star catalogue', 'prism', models.openai.model, true);
   add(planetarium, 'glint', 'Glint', 'google', 'Write the star map guide', 'prism');
   add(planetarium, 'beacon', 'Beacon', 'anthropic', 'Check keyboard navigation', 'prism');
   add(planetarium, 'ember', 'Ember', 'openai', 'Draw the Milky Way', 'prism', 'gpt-6.3-sol');
@@ -206,7 +210,8 @@ ${tasks[project]!.topics.map(({ title }) => `- ${title}`).join('\n')}
   }
 
   const trophies = Object.fromEntries(projects.map(({ id }) => [
-    id, [{ id: 'tests-1', title: 'First green test run', at: history[id]![0]!.t }],
+    id, [{ id: 'tests-1', title: 'First green test run', at: history[id]![0]!.t },
+      ...(id === planetarium ? [{ ...GOLDEN_TROPHY, at }] : [])],
   ]));
 
   function advance(now: number): void {
@@ -219,7 +224,7 @@ ${tasks[project]!.topics.map(({ title }) => `- ${title}`).join('\n')}
         const worked_at = date(now - (cue.idleFor ?? 0));
         const working = !['idle', 'done', 'waiting_for_user'].includes(cue.state);
         const busy_since = working ? (cue.busyFor ? date(now - cue.busyFor) : agent.busy_since ?? updated_at) : null;
-        const next = { ...agent, state: cue.state, activity: cue.activity, updated_at, worked_at, busy_since };
+        const next = { ...agent, waiting: cue.waiting, state: cue.state, activity: cue.activity, updated_at, worked_at, busy_since };
         list[i] = next;
         const records = history[agent.project]!;
         records.push({ t: updated_at, id: agent.id, name: agent.name, state: effectiveState(next, now), activity: cue.activity });

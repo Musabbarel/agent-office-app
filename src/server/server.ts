@@ -15,6 +15,7 @@ import { listProjects, loadConfig, mainBranch, realPath, saveConfig } from './co
 import { DocumentTracker, openDocument } from './documents.ts';
 import { localServers, type Listening } from './local.ts';
 import { ProjectLog } from './history.ts';
+import { holdLeads, type Hold } from './holds.ts';
 import { logbookReader } from './logbook.ts';
 import { logPage } from '../shared/logbook.ts';
 import { loadCatalog, newOffice, seatedOffice, seatingKey, teamsOf } from './office.ts';
@@ -76,6 +77,8 @@ interface Watched {
   people: People;
   /** Replaced session id to the id that took over. */
   heirs: Map<string, string>;
+  /** Agents whose wait for others is being timed. */
+  holds: Map<string, Hold>;
   /** Thread title by thread id. */
   titles: Map<string, string>;
   /** What T3 Code knows about the sessions, by agent id. */
@@ -212,7 +215,7 @@ function arrange(project: Watched): void {
     .filter((a) => !project.heirs.has(a.id))
     .map(({ documents, thread_id, closed, ...agent }) => {
       const title = thread_id && !agent.id.includes('-sub-') ? project.titles.get(thread_id) : undefined;
-      return { ...agent, name: project.people.nameOf(agent), ...(title && { title }) };
+      return { ...agent, name: project.people.nameOf(agent), ...(title && { title }), ...(project.people.isGolden(agent.id) && { golden: true }) };
     });
 }
 
@@ -259,6 +262,7 @@ function scan(project: Watched): void {
   for (const name of project.warned) if (!names.includes(name)) project.warned.delete(name);
   project.agents = next;
   link(project);
+  holdLeads(next.values(), project.holds);
   arrange(project);
   // After naming, so that the history knows people by their names.
   for (const agent of next.values()) {
@@ -574,7 +578,7 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
       const project: Watched = {
         info, dir, key, replaced: false, watcher, agents: new Map(), warned: new Set(),
         log: new ProjectLog(info.path), readTasks, tasks: readTasks(info.name), logbook, logbookVersion: logbook.version(),
-        seating: '[]', racks: 0, view: [], people: new People(info.path), heirs: new Map(), titles: new Map(), links, newOfficeAt: 0, tracker: new DocumentTracker(realPath(info.path)), documents: [], servers: [],
+        seating: '[]', racks: 0, view: [], people: new People(info.path), heirs: new Map(), holds: new Map(), titles: new Map(), links, newOfficeAt: 0, tracker: new DocumentTracker(realPath(info.path)), documents: [], servers: [],
       };
       const changed = (): void => {
         if (projects.get(info.id) !== project) return;
@@ -734,6 +738,19 @@ export async function startServer(options: ServerOptions): Promise<OfficeServer>
       return void res.writeHead(400).end();
     }
     if (path === '/api/settings') return serveSettings(req, res);
+    if (path.startsWith('/api/golden-name/')) {
+      if (req.method !== 'POST') return void res.writeHead(405, { allow: 'POST' }).end();
+      const { origin, 'sec-fetch-site': site } = req.headers;
+      if (!origin || !origins.test(origin) || (site && site !== 'same-origin')) return void res.writeHead(403).end();
+      const project = projects.get(path.slice('/api/golden-name/'.length));
+      const id = new URL(req.url!, 'http://localhost').searchParams.get('id');
+      const agent = project?.view.find((a) => a.id === id && a.golden);
+      if (!project || !agent) return void res.writeHead(404).end();
+      const first = project.log.seeGoldenName(agent.name);
+      res.writeHead(200, settingsHeaders).end(JSON.stringify(first));
+      if (first) schedule();
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
     if (path === '/api/health') {
       res.writeHead(200, { 'content-type': MIME['.json'] });

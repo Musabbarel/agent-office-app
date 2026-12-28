@@ -3,10 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, constants, lstatSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { privateDir, readRegular as read } from './config.ts';
-import { MILESTONES, TROPHIES, type HistoryRecord, type Milestone, type Totals, type Trophy } from '../shared/extras.ts';
+import { GOLDEN_TROPHY, MILESTONES, TROPHIES, type HistoryRecord, type Milestone, type Totals, type Trophy } from '../shared/extras.ts';
+import { GOLDEN_NAMES } from '../shared/names.ts';
 import type { AgentStatus } from '../shared/schema.ts';
 import { HOME_AFTER_MS } from '../shared/stale.ts';
-import { STATES, type AgentState } from '../shared/states.ts';
+import { STATES, WAIT_STATES, type AgentState } from '../shared/states.ts';
 
 export const HISTORY_MAX_AGE_MS = 3 * 24 * 60 * 60_000;
 export const HISTORY_MAX_BYTES = 256 * 1024;
@@ -20,6 +21,7 @@ interface Saved {
   totals: Totals;
   /** Trophy id to the time it was earned. */
   earned: Record<string, string>;
+  goldenSeen?: string[];
   /** Latest counted milestone per agent. */
   seen: Record<string, Partial<Record<Milestone, string>>>;
 }
@@ -107,6 +109,7 @@ export class ProjectLog {
       }
       fallback.earned = Object.fromEntries(entries(value.earned, isTime));
       for (const [id, times] of entries(value.seen, isObject)) fallback.seen[id] = Object.fromEntries(entries(times, isTime));
+      if (Array.isArray(value.goldenSeen)) fallback.goldenSeen = GOLDEN_NAMES.filter((name) => value.goldenSeen!.includes(name));
       this.saved = fallback;
     } catch {
       // Keep a damaged file for the owner rather than overwriting it with zeros.
@@ -198,7 +201,9 @@ export class ProjectLog {
 
   /** Records what is new in a status and returns when its current uninterrupted work began. */
   observe(status: AgentStatus, now: number = Date.now()): string | null {
-    const { id, name, state } = status;
+    const { id, name } = status;
+    // Waiting is not finished: a job counts only when the wait is over.
+    const state: AgentState = status.state === 'done' && status.waiting ? WAIT_STATES[status.waiting] : status.state;
     const at = Math.min(Date.parse(status.updated_at), now);
     const last = this.records.findLast((r) => r.id === id);
     const record = (t: number, event?: Milestone): void =>
@@ -250,8 +255,19 @@ export class ProjectLog {
     return this.records.filter((r) => Date.parse(r.t) > time);
   }
 
+  /** The first page to show each golden name gets its sparkle. There is only one trophy. */
+  seeGoldenName(name: string, now = Date.now()): boolean {
+    if (!GOLDEN_NAMES.includes(name)) return false;
+    const seen = this.saved.goldenSeen ??= [];
+    if (seen.includes(name)) return false;
+    seen.push(name);
+    this.saved.earned[GOLDEN_TROPHY.id] ??= new Date(now).toISOString();
+    this.save(now);
+    return true;
+  }
+
   trophies(): Trophy[] {
-    return TROPHIES.filter((t) => this.saved.earned[t.id])
+    return [...TROPHIES, GOLDEN_TROPHY].filter((t) => this.saved.earned[t.id])
       .map((t) => ({ id: t.id, title: t.title, at: this.saved.earned[t.id]! }))
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }

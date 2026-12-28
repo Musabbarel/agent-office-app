@@ -65,6 +65,19 @@ Both: when the number grows while the office is on screen, the new one comes in 
 
 - Quiet office ambience (soft keyboard clicks that follow the number of agents typing, a tea glass now and then), synthesised. Off by default, one button.
 
+## Surprises
+
+Purely visual, in the browser only: they change no counts, status files, seats, reports or notifications. The "Surprises" switch in the settings turns them off (on by default), and reduced motion holds them back.
+
+- Ten clicks on the same mascot (at most a second apart) make it four times as big for 30 seconds. It races around its floor, away from the walls, and the cats run after it. It takes no clicks meanwhile. Switching project or floor ends it.
+- Every 10 minutes of an open page one roll of the dice: 1 in 3 that a child comes (missed rolls are not made up for). It stays 15 minutes; at most two at once, never of the same parent. The parent is any agent in the office; the child is half the size, in that agent's own body, has no label and goes home when its parent does.
+- A child does one thing for 20 to 90 seconds, never the same twice in a row, and comes back to its parent now and then: stands beside it or looks at its screen, visits other agents, chases or pets a cat, runs or hops with the mascot, flees or cheers a giant one, looks at the server rack, the trophies or the task screen, sits on a sofa or a rug. Parents and others sometimes answer in a bubble; what the agent shows and does is unchanged.
+- Two children also play tag, or sit together for a small talk. They begin and end these together.
+- Bubbles never cover a label or each other; with no room they are left out. With reduced motion children only stand and sit, and are put where they go.
+- A new personal name has a 1% chance to be golden while eligible names are available. The first page to show it plays a short sparkle and earns the project the “A golden name” trophy once.
+- Click ChatGPT 3 outside the office to donate pretend tokens or hire it as a cleaner. It comes back after 15 minutes in a different corner after a donation. Hiring and donations are remembered per project in this browser.
+- To look: add `?surprise=giant`, `child`, `children`, `tag`, `golden`, `beggar` or `cleaner` to the page address; these previews save nothing.
+
 ## Not now
 
 Timeline replay, file conflict warnings, giving work from the office, phone access. Publishing the project comes last of all.
@@ -80,6 +93,7 @@ Timeline replay, file conflict warnings, giving work from the office, phone acce
 ## 10. Finished agents (replaces the leaving rules in the master spec)
 
 - An agent whose work is finished does not vanish. It celebrates for a moment (`done`, about 20 seconds) and then is `idle`: it stays at its desk for **5 minutes**, walks to the lobby (lounge or tea kitchen) and sits there for **20 minutes**, then goes home and is counted and listed under "At home". So it leaves 25 minutes after its work ended. This holds for a finished turn, a closed session and a stopped subagent alike.
+- **On hold:** an agent whose turn ended but that still waits is not idle. "Waiting for a command": a command, monitor or timer of its own still runs (Claude Code; Antigravity only says that something runs). "Waiting for a result": it has background subagents, or its subagents or delegated T3 Code threads still work (any tool). It sits in the lobby after a few seconds, does not celebrate or go home, raises no notification and returns to its desk when it works again. When the wait ends without new work, the 5 and 20 minutes above count from then. A wait that never reports back is given up after 4 hours. Only the kind of the wait is stored, never a command or its description.
 - An agent that has only gone silent without finishing follows the same rule from the moment it counts as idle. That is after 2 minutes of silence, or 15 while a command runs or subagents work for it, because these send nothing until they end. `waiting_for_user` never goes home while its session is open; when the session is closed, it counts as finished.
 - When it gets work again, it comes back at once.
 - At-home agents are forgotten after 12 hours. Hooks mark a session as ended in its status file instead of deleting the file; old files are cleaned up later.

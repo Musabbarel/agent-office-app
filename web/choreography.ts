@@ -1,7 +1,7 @@
 // What the agents do in the office: who goes where, when, and how. Pure: time (seconds) and seed come in.
 import type { Office } from '../src/office/schema.ts';
 import { LOBBY_AFTER_MS } from '../src/shared/stale.ts';
-import type { AgentState } from '../src/shared/states.ts';
+import { type AgentState, STATES } from '../src/shared/states.ts';
 import { type Anchor, cellOf, type FloorInfo, floorsOf, type Line, lineOf, type Point, pointAt, route, standable, type Target } from './choreography-floor.ts';
 import { besideChair } from './office-scene.ts';
 
@@ -301,6 +301,8 @@ export class Choreography {
   private wantOf(a: Actor, t: number, lead: Actor | undefined, meeting: boolean): Want {
     const { state, role } = a.info;
     if (state === 'home') return { kind: 'gone', clip: '' };
+    // On hold: on a sofa in the lobby, at once rather than after the idle time.
+    if (STATES[state].group === 'hold') return { kind: 'break', clip: 'sit_idle' };
     if (meeting && role === 'lead' && state === 'assigning') return { kind: 'present', clip: 'assign_talk' };
     if (meeting && role !== 'lead' && free(state)) return { kind: 'meet', clip: 'meeting_listen' };
     if (state === 'reporting' && lead && lead !== a) return { kind: 'report', clip: 'report_talk', lead: lead.id };

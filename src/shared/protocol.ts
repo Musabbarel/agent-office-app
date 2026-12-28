@@ -46,6 +46,8 @@ export interface OfficeDocument {
 export type SnapshotAgent = Omit<AgentStatus, 'documents' | 'thread_id' | 'closed'> & {
   /** Title of the agent's T3 Code thread. */
   title?: string;
+  /** Assigned by the server when the personal name was first chosen. */
+  golden?: true;
   worked_at: string;
   /** Start of the current uninterrupted work; null when not working. */
   busy_since: string | null;

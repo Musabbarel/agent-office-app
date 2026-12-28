@@ -1,6 +1,6 @@
 {
   "name": "agent-office",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "A live 3D isometric office for your AI coding agents, running entirely on localhost.",
   "license": "AGPL-3.0-or-later",

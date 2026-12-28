@@ -27,6 +27,8 @@ export interface Trophy {
   at: string;
 }
 
+export const GOLDEN_TROPHY = { id: 'golden-name', title: 'A golden name' } as const;
+
 export const TROPHIES: readonly { id: string; kind: keyof Totals; count: number; title: string }[] = [
   { id: 'tests-1', kind: 'tests', count: 1, title: 'First green test run' },
   { id: 'tests-10', kind: 'tests', count: 10, title: '10 green test runs' },

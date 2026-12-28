@@ -339,7 +339,7 @@ const STANDING = new Set(['think', 'assign_talk', 'report_talk', 'wait_user', 'd
 const CLIP: Record<AgentState, string> = {
   idle: 'sit_idle', assigning: 'assign_talk', thinking: 'think', reading: 'read', writing: 'write', coding: 'code',
   running: 'run_wait', reporting: 'report_talk', waiting_for_user: 'wait_user', done: 'done_jump', error: 'error_slump',
-  home: 'sit_idle',
+  home: 'sit_idle', waiting_command: 'sit_idle', waiting_result: 'sit_idle',
 };
 
 export interface Pose {

@@ -2,6 +2,8 @@ import { createAmbience, loadAmbience, saveAmbience } from './ambience.ts';
 import './style.css';
 import type { OfficeMessage, Snapshot } from '../src/shared/protocol.ts';
 import { effectiveState } from '../src/shared/stale.ts';
+import { GOLDEN_TROPHY } from '../src/shared/extras.ts';
+import { surprisePreview } from './chatgpt3.ts';
 import { STATES } from '../src/shared/states.ts';
 import { createBubble } from './bubble.ts';
 import { documentsOf, isUnread, loadMarks, markRead, ownerOf, saveMarks } from './documents.ts';
@@ -34,6 +36,7 @@ let agents: Visible[] = [];
 
 let message: OfficeMessage | undefined;
 let settings: Settings = loadSettings();
+const preview = surprisePreview(location.search);
 // Before the office: it asks on the way up.
 setAnimations(settings.animations);
 
@@ -75,7 +78,11 @@ function render(): void {
   const now = Date.now();
   everyone = new Map(snapshot.projects.map((p) => [
     p.id,
-    (snapshot!.agents[p.id] ?? []).map((agent) => ({ agent, state: effectiveState(agent, now) })),
+    (snapshot!.agents[p.id] ?? []).map((agent) => {
+      const state = effectiveState(agent, now);
+      // On hold the file or the server still says what it did last; the state says it better.
+      return { agent: STATES[state].group === 'hold' ? { ...agent, activity: STATES[state].label } : agent, state };
+    }),
   ]));
   const projects: ProjectRow[] = snapshot.projects.map(({ id, name, path }) => {
     const present = everyone.get(id)!.filter((v) => v.state !== 'home');
@@ -102,9 +109,18 @@ function render(): void {
   const documents = snapshot.documents?.[current] ?? [];
   const unread = (d: (typeof documents)[number]): boolean => isUnread(marks, current, d);
   if (selectedServer && !servers.some((s) => s.id === selectedServer)) selectedServer = null;
+  const withSurprises = settings.surprises !== false;
+  const previewCandidates = withSurprises && preview === 'golden'
+    ? agents.filter(({ agent, state }) => state !== 'home' && message?.office.seats[agent.id]?.floor === 0)
+    : [];
+  const previewAgent = (previewCandidates.find(({ agent }) => agent.golden) ?? previewCandidates[0])?.agent.id;
+  const displayed = agents.map((v) => v.agent.id === previewAgent
+    ? { ...v, agent: { ...v.agent, name: 'Arthur Morgan', golden: true as const } }
+    : !withSurprises && v.agent.golden ? { ...v, agent: { ...v.agent, golden: undefined } } : v);
+  const trophies = snapshot.trophies?.[current]?.filter((trophy) => withSurprises || trophy.id !== GOLDEN_TROPHY.id);
   office.show(current, message, logos, {
-    servers, documents, everyone: agents, unread, branch: snapshot.projects.find((p) => p.id === current)?.branch,
-    tasks: snapshot.tasks?.[current], trophies: snapshot.trophies?.[current], logbook: snapshot.logbooks?.[current],
+    servers, documents, everyone: displayed, unread, branch: snapshot.projects.find((p) => p.id === current)?.branch,
+    tasks: snapshot.tasks?.[current], trophies, logbook: snapshot.logbooks?.[current],
   });
   reader.update(current, documents);
   renderProjects(projects, current);
@@ -115,15 +131,15 @@ function render(): void {
   left.alert(waiting > here);
   right.alert(here > 0);
   renderLogbook(current, snapshot.logbooks?.[current], left.open, logos);
-  renderList(agents, logos, selected, (id) => {
+  renderList(displayed, logos, selected, (id) => {
     uncover();
     select(id, true);
   }, snapshot.projects.find((p) => p.id === current)?.branch);
-  renderDetails(agents.find((v) => v.agent.id === selected), agents, logos);
+  renderDetails(displayed.find((v) => v.agent.id === selected), displayed, logos);
   renderDocuments(selected ? documentsOf(selected, documents, agents) : [], unread, openDocument);
   renderServer(servers.find((s) => s.id === selectedServer), agents);
   renderTasks(byId('pane-tasks'), snapshot.tasks?.[current]);
-  renderTrophies(byId('pane-trophies'), snapshot.trophies?.[current]);
+  renderTrophies(byId('pane-trophies'), trophies);
   ambience.set({ typing: agents.filter((v) => v.state === 'coding' || v.state === 'writing').length, rain: office.rain() });
   renderHint(snapshot.projects.find((p) => p.id === current), agents.length === 0);
   notify(snapshot.projects.flatMap((p) => everyone.get(p.id)!.map(({ agent, state }) => ({
@@ -175,7 +191,7 @@ async function report(id: string): Promise<void> {
   if (!lead) return;
   unlockVoice();
   const project = current;
-  const lines = await fetchReport(project, lead, agents, snapshot?.trophies?.[project] ?? []);
+  const lines = await fetchReport(project, lead, agents, snapshot?.trophies?.[project]?.filter((trophy) => trophy.id !== GOLDEN_TROPHY.id) ?? []);
   if (project === current) bubble.say(id, lead.name, lines);
 }
 
@@ -222,6 +238,7 @@ const panel = setupSettings(() => settings, () => office.stats(), (next) => {
   saveSettings(next);
   setAnimations(next.animations);
   office.apply(next);
+  render();
 });
 const notify = createNotifier({
   wanted: () => settings,
@@ -238,6 +255,7 @@ addEventListener('storage', (e) => {
   settings = loadSettings();
   setAnimations(settings.animations);
   office.apply(settings);
+  render();
 });
 // After a reload the chime, too, needs one gesture before it may play.
 addEventListener('pointerdown', () => settings.sound && unlockChime(), true);

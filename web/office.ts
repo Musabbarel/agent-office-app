@@ -6,24 +6,31 @@ import { idleSince } from '../src/shared/stale.ts';
 import { STATES } from '../src/shared/states.ts';
 import { type ChoreoAgent, type ChoreoPose, Choreography } from './choreography.ts';
 import { playCritter } from './critter-sounds.ts';
-import { Critters } from './critters.ts';
+import { type Critter, Critters } from './critters.ts';
 import { deskStacks } from './documents.ts';
 import { fillLabel, fillRackLabel, type Label, otherBranch, placeLabels, titleOf } from './labels.ts';
 import { deskSpot, sceneOf, shelfOn } from './office-scene.ts';
 import { pieceOf } from '../src/office/catalog.ts';
-import { type Trophy, TROPHIES, type TaskBoard } from '../src/shared/extras.ts';
+import { GOLDEN_TROPHY, type Trophy, TROPHIES, type TaskBoard } from '../src/shared/extras.ts';
 import { onMotionChange, reducedMotion } from './motion.ts';
 import { type Burning, LABEL_LIFT } from './scene/flames.ts';
 import { type BookProp, type LogbookProp, OfficeScene, type RackProp, type ScreenProp, SEAT_HEIGHT } from './scene/index.ts';
 import type { SceneAgentInput } from './scene/types.ts';
 import type { Settings } from './settings.ts';
+import { ChildrenView } from './children-view.ts';
+import { ClickCount, type Rect } from './surprises.ts';
 import type { Visible } from './visible.ts';
 import { BOOK_HEIGHT, FILE_HEIGHT } from './scene/props.ts';
+import { surprisePreview, visitKey, Visitor as ChatGpt3 } from './chatgpt3.ts';
+import { VisitorCard } from './visitor-card.ts';
 import { LOGBOOK_SIZE } from './scene/things.ts';
 
 /** Zoomed further out than this (pixels per metre), only the selected and waiting agents keep their text. */
 const COMPACT_ZOOM = 24;
 const FADE_MS = 200;
+/** `?surprise=giant` starts one after these seconds, to look at it. */
+const TRY_SECONDS = 5;
+
 const rank = (id: string): number => TROPHIES.find((t) => t.id === id)?.count ?? 0;
 
 interface Actor {
@@ -90,7 +97,22 @@ export class Office {
   private crittersOf = '';
   private withCritters = true;
   private critterDue: number | null = null;
+  private onShow: readonly Critter[] = [];
+  private surprises = true;
+  private clicks = new ClickCount();
+  private children: ChildrenView;
+  private labelRects: Rect[] = [];
+  /** When to make a mascot giant because the address asks for it. */
+  private tryGiant: number | null = null;
   private poses: ChoreoPose[] = [];
+  private readonly preview = surprisePreview(location.search);
+  private chatGpt3: ChatGpt3 | null = null;
+  private visitorCard: VisitorCard | null = null;
+  private visitorKey = '';
+  private visitorVersion = '';
+  private visitorDue: number | null = null;
+  private visitorVisible = false;
+  private readonly shinyNames = new Set<string>();
   private extras: OfficeExtras = { servers: [], documents: [], everyone: [], unread: () => false };
   private racks = new Map<string, { label: Label; content: string; rack: RackProp }>();
   private logos: string[] = [];
@@ -122,9 +144,14 @@ export class Office {
     this.canvas = canvas;
     this.labels = labels;
     this.onFloors = onFloors;
+    const asked = new URLSearchParams(location.search).get('surprise');
+    const now = performance.now() / 1000;
+    if (asked === 'giant') this.tryGiant = now + TRY_SECONDS;
+    this.children = new ChildrenView(labels, asked);
     try {
-      const { quality, critters = true, ...effects } = settings;
+      const { quality, critters = true, surprises = true, ...effects } = settings;
       this.withCritters = critters;
+      this.surprises = surprises;
       this.scene = new OfficeScene(canvas, { quality: quality ?? 'auto', effects });
     } catch (error) {
       console.error(error);
@@ -132,7 +159,17 @@ export class Office {
       return;
     }
     void this.scene.ready().then(() => this.place());
+    this.visitorCard = new VisitorCard(stage, labels, (action) => {
+      this.chatGpt3?.act(action, performance.now() / 1000, Date.now(), reducedMotion());
+      this.stepVisitor();
+    });
     this.listen(events);
+    addEventListener('storage', (event) => {
+      if (this.preview || !this.message || (event.key !== null && event.key !== visitKey(this.message.project))) return;
+      this.chatGpt3 = null;
+      this.houseVisitor();
+      this.stepVisitor();
+    });
     new ResizeObserver(() => {
       this.scene!.resize();
       if (!this.touched) this.scene!.fitView();
@@ -145,9 +182,14 @@ export class Office {
     const follow = (): void => {
       // Walks and breaks happen between two messages: a new frame while something moves, none otherwise.
       const next = this.choreography.nextMove(this.posed);
-      if (next !== null && next <= performance.now() / 1000) this.draw();
+      const now = performance.now() / 1000;
+      if ((next !== null && next <= now) || (this.children.nextMove !== null && this.children.nextMove <= now) || (this.children.due(now) && this.inPicture())) this.draw();
       else if (this.critterDue !== null && this.critterDue <= performance.now() / 1000) this.stepCritters();
+      if (this.tryGiant !== null && now >= this.tryGiant) this.startTrial(now);
+      if (this.visitorDue !== null && this.visitorDue <= now) this.stepVisitor();
       this.positionLabels();
+      if (this.scene) this.children.position(this.scene, this.stage, this.labelRects);
+      if (this.visitorVisible) this.visitorCard?.position(this.scene?.visitorPosition() ?? null, this.stage);
       requestAnimationFrame(follow);
     };
     requestAnimationFrame(follow);
@@ -156,8 +198,10 @@ export class Office {
   /** Reconciles the scene with the visible agents of one project. Cheap when nothing changed. */
   show(project: string, office: OfficeMessage | undefined, logos: string[], extras: OfficeExtras): void {
     const next = office?.project === project ? office : null;
+    if (next?.project !== this.message?.project || next?.office.seed !== this.message?.office.seed) this.children.reset();
     if (next?.project !== this.message?.project) {
       this.floor = 0;
+      this.scene?.clearSparkles();
       this.touched = false;
       this.wanted = this.shown = this.framed = '';
     }
@@ -188,7 +232,9 @@ export class Office {
   }
 
   setFloor(floor: number): void {
+    if (floor !== this.floor) this.critters?.endGiant();
     this.floor = floor;
+    this.scene?.clearSparkles();
     this.touched = false;
     this.update();
   }
@@ -220,11 +266,20 @@ export class Office {
   }
 
   /** Applies the owner's settings at once. */
-  apply({ quality, critters = true, ...effects }: Settings): void {
+  apply({ quality, critters = true, surprises = true, ...effects }: Settings): void {
     if (critters !== this.withCritters) {
       this.withCritters = critters;
       this.houseCritters();
       this.stepCritters();
+    }
+    if (surprises !== this.surprises) {
+      this.surprises = surprises;
+      if (!surprises) {
+        this.scene?.clearSparkles();
+        this.critters?.endGiant();
+      }
+      this.houseVisitor();
+      this.draw();
     }
     this.scene?.setQuality(quality ?? 'auto');
     this.scene?.setEffects(effects);
@@ -292,6 +347,7 @@ export class Office {
     if (!scene) return;
     this.choreography.setOffice(message?.office ?? null, message?.project);
     this.houseCritters();
+    this.houseVisitor();
     const now = performance.now() / 1000;
     const wall = Date.now();
     const agents: ChoreoAgent[] = [];
@@ -306,10 +362,10 @@ export class Office {
       agents.push({ id: agent.id, state, role: agent.role, team: teamOf(agent), idleSince: now - (wall - idleSince(agent)) / 1000 });
       this.looks.set(agent.id, {
         visible,
-        status: state === 'error' ? 'error' : group === 'home' ? 'idle' : group,
+        status: state === 'error' ? 'error' : group === 'home' || group === 'hold' ? 'idle' : group,
         red,
         flame,
-        content: JSON.stringify([agent.provider, agent.model, agent.name, agent.role, agent.activity, titleOf(agent), state, flame, this.logos, otherBranch(agent, this.extras.branch)]),
+        content: JSON.stringify([agent.provider, agent.model, agent.name, agent.golden, agent.role, agent.activity, titleOf(agent), state, flame, this.logos, otherBranch(agent, this.extras.branch)]),
         priority: group === 'waiting' ? 1 : agent.role === 'lead' ? 2 : 3,
         phase: [...agent.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 60 / 10,
       });
@@ -376,7 +432,11 @@ export class Office {
       setTimeout(() => element.remove(), FADE_MS);
       this.placed = '';
     }
-    scene.setAgents(inputs);
+    scene.setAgents([...inputs, ...this.visit(inPicture ? message : null)]);
+    for (const { id } of inputs) {
+      const agent = this.looks.get(id)!.visible.agent;
+      if (this.surprises && agent.golden && message) this.showGolden(message.project, id, agent.name);
+    }
     const flames: Burning[] = [];
     for (const { id, x, z } of inputs) {
       const flame = this.looks.get(id)!.flame;
@@ -385,6 +445,76 @@ export class Office {
     }
     scene.setFlames(flames);
     this.stepCritters();
+    this.stepVisitor();
+  }
+
+  private showGolden(project: string, id: string, name: string): void {
+    const key = `${project}|${name}`;
+    if (this.shinyNames.has(key)) return;
+    this.shinyNames.add(key);
+    if (this.preview || import.meta.env.DEMO) {
+      this.scene?.sparkle(id);
+      return;
+    }
+    void fetch(`/api/golden-name/${encodeURIComponent(project)}?id=${encodeURIComponent(id)}`, { method: 'POST' })
+      .then((response) => response.ok ? response.json() : false)
+      .then((first) => {
+        if (first === true && this.surprises && this.message?.project === project) this.scene?.sparkle(id);
+      })
+      .catch(() => this.shinyNames.delete(key));
+  }
+
+  private houseVisitor(): void {
+    const { message } = this;
+    if (!message || !this.surprises) {
+      this.chatGpt3 = null;
+      return;
+    }
+    const key = `${message.project}|${message.office.seed}`;
+    if (this.chatGpt3 && key === this.visitorKey) {
+      if (this.visitorVersion !== message.version) this.chatGpt3.setOffice(message.office);
+    } else {
+      let storage: Storage | undefined;
+      try { storage = localStorage; } catch { /* Session only. */ }
+      this.chatGpt3 = new ChatGpt3(message.project, message.office, storage, this.preview);
+      this.visitorKey = key;
+      this.visitorCard?.close();
+    }
+    this.visitorVersion = message.version;
+  }
+
+  private stepVisitor(): void {
+    const { message, scene, chatGpt3: visitor } = this;
+    const inPicture = message && this.shown === this.wanted && this.shownSeed === message.office.seed;
+    const now = performance.now() / 1000;
+    const state = visitor?.step(now, Date.now(), reducedMotion(), this.poses.filter((p) => p.floor === 0));
+    this.visitorDue = inPicture && state?.next != null ? Math.max(now + 1 / 30, state.next) : null;
+    const pose = inPicture ? visitor?.view(state?.pose ?? null, this.floor) ?? null : null;
+    scene?.setVisitor(pose);
+    this.visitorVisible = !!pose;
+    this.visitorCard?.set(pose, state?.locked ?? true);
+  }
+
+  private inPicture(): boolean {
+    return !!(this.message && this.shown && this.message.office.seed === this.shownSeed);
+  }
+
+  /** The visiting children; none with surprises off. */
+  private visit(message: OfficeMessage | null | ''): SceneAgentInput[] {
+    if (!this.surprises) this.children.reset();
+    if (!this.surprises || !message) return [];
+    const t = performance.now() / 1000;
+    return this.children.step(t, message.office, this.poses, (id) => this.looks.get(id), {
+      critters: this.onShow, giant: this.critters?.giantId ?? null, reduced: reducedMotion(),
+      linger: (id, seconds) => this.critters?.linger(id, seconds),
+    }, this.floor);
+  }
+
+  private startTrial(t: number): void {
+    const mascot = this.onShow.find((c) => c.kind === 'mascot' && c.floor === this.floor);
+    if (!mascot || !this.inPicture()) return;
+    this.tryGiant = null;
+    if (this.surprises && this.critters?.giant(mascot.id, t)) this.stepCritters();
   }
 
   /** The cats and mascots of a project's office; they stay when it grows, a project switch counts anew. */
@@ -402,11 +532,15 @@ export class Office {
   }
 
   private stepCritters(): void {
-    if (!this.critters) return void this.scene?.setCritters([]);
+    if (!this.critters) {
+      this.onShow = [];
+      return void this.scene?.setCritters([]);
+    }
     const agents = this.poses.map((p) => ({ ...p, idle: !p.moving && this.looks.get(p.id)?.visible.state === 'idle' }));
     const present = [...this.looks.values()].filter((l) => l.visible.state !== 'home').length;
     const { critters, nextMove } = this.critters.step(performance.now() / 1000, agents, present);
     this.critterDue = nextMove;
+    this.onShow = critters;
     const inPicture = this.message && this.shown && this.message.office.seed === this.shownSeed;
     this.scene!.setCritters(inPicture ? critters.filter((c) => c.floor === this.floor) : []);
   }
@@ -510,7 +644,7 @@ export class Office {
     // Best first: the highest count of its kind.
     const won = [...(extras.trophies ?? [])].sort((a, b) => rank(b.id) - rank(a.id));
     const models = { tests: 'cup', pushes: 'rocket', jobs: 'star' } as const;
-    scene.setTrophies(project, won.map((t) => ({ id: t.id, model: models[TROPHIES.find((x) => x.id === t.id)?.kind ?? 'tests'] })), this.shelf?.id ?? null);
+    scene.setTrophies(project, won.map((t) => ({ id: t.id, model: t.id === GOLDEN_TROPHY.id ? 'star' : models[TROPHIES.find((x) => x.id === t.id)?.kind ?? 'tests'] })), this.shelf?.id ?? null);
   }
 
   private mark(id: string, actor: Actor): void {
@@ -561,7 +695,7 @@ export class Office {
     key += zoomedOut;
     if (key === this.placed) return;
     this.placed = key;
-    placeLabels(visible, zoomedOut, bodies);
+    this.labelRects = placeLabels(visible, zoomedOut, bodies);
   }
 
   /** Clicks and double clicks on agents and labels; the scene itself handles dragging and zooming. */
@@ -614,6 +748,7 @@ export class Office {
       stage.classList.remove('dragging');
       if (dragged || e.type === 'pointercancel') return;
       // The keyboard reaches rack labels as buttons; see the click listener below.
+      if (label === this.visitorCard?.label) return;
       if (label?.dataset.rack) return void events.server(label.dataset.rack);
       // A double click counts on the first hit: the camera has moved by the second one.
       if (last.id && e.timeStamp - last.at < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8) {
@@ -631,10 +766,20 @@ export class Office {
       if (thing === 'logbook') return events.thing(thing);
       const id = label?.dataset.agent ?? scene.pick(...at(e));
       // A critter only gets a click that no agent wants.
+      if (!id && !label && this.visitorVisible) {
+        const visitor = scene.visitorPosition(-0.31);
+        const [x, y] = at(e);
+        if (visitor && Math.hypot(x - visitor.x, y - visitor.y) < Math.max(12, scene.layered.viewport.now.zoom * 0.38)) {
+          this.visitorCard?.open();
+          return;
+        }
+      }
       const critter = id ? null : scene.pickCritter(...at(e));
       const kind = critter ? this.critters?.poke(critter, performance.now() / 1000) : null;
       if (kind) {
         playCritter(kind);
+        const t = performance.now() / 1000;
+        if (kind === 'mascot' && this.clicks.add(critter!, t) && this.surprises) this.critters!.giant(critter!, t);
         return this.stepCritters();
       }
       const rack = id ? null : scene.pickRack(...at(e));

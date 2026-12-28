@@ -62,6 +62,8 @@ export interface OfficeSceneData {
 }
 
 export interface SceneAgentInput {
+  /** The visiting child: half size, no ring, not counted and not picked. */
+  child?: boolean;
   id: string;
   provider: AgentProvider;
   x: number;

@@ -118,6 +118,8 @@ describe('server: names, titles and new offices', { timeout: 60_000 }, () => {
       INSERT INTO orchestration_v2_projection_threads VALUES ('thread:a', 'Fix the cart', NULL)`);
     db.close();
     write('first', { thread_id: 'thread:a' });
+    put(join(project(), '.agent-office'), 'names.json',
+      '{"version":1,"names":{"thread:thread:a":{"name":"Arthur Morgan","golden":true}}}');
     write('helper', { role: 'subagent', parent_id: 'first' });
     saveConfig({ port: 4747, roots: [join(base, 'root')], projects: [] });
     server = await startServer({ port: 0, webDir: join(base, 'web'), assetsDir: join(base, 'assets'), titlesFile: titles });
@@ -151,6 +153,18 @@ describe('server: names, titles and new offices', { timeout: 60_000 }, () => {
     await until(() => expect(agents().map((a) => a.id).sort()).toEqual(['helper', 'next']));
     expect(agents().find((a) => a.id === 'next')).toMatchObject({ name: first.name, title: 'Fix the cart' });
     expect(offices.at(-1)!.office.seats.first).toBeUndefined();
+  });
+
+  it('awards the golden name once, only on a same-origin page claim', async () => {
+    const origin = `http://127.0.0.1:${server.port}`;
+    const golden = agents().find((a) => a.name === 'Arthur Morgan');
+    expect(golden).toMatchObject({ name: 'Arthur Morgan', golden: true });
+    const url = `${origin}/api/golden-name/${snapshot!.projects[0]!.id}?id=${golden!.id}`;
+    expect(snapshot?.trophies[snapshot.projects[0]!.id]).toBeUndefined();
+    expect((await fetch(url, { method: 'POST' })).status).toBe(403);
+    const claim = () => fetch(url, { method: 'POST', headers: { origin } }).then((r) => r.json());
+    expect((await Promise.all([claim(), claim()])).sort()).toEqual([false, true]);
+    await until(() => expect(snapshot?.trophies[snapshot.projects[0]!.id]?.map((t) => t.id)).toEqual(['golden-name']));
   });
 
   it('replaces the office with another layout and style, once per two seconds', async () => {
