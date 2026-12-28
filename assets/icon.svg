@@ -1,4 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#ea580c"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">TS</text>
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2163"/><stop offset="1" stop-color="#1a1030"/></linearGradient>
+    <radialGradient id="body" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#ffb27a"/><stop offset=".55" stop-color="#ff7a3d"/><stop offset="1" stop-color="#e2501c"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#night)"/>
+  <!-- An open isometric room: two walls and the floor. -->
+  <path d="M32 7 7 19.500V41L32 28.500z" fill="#b4533a"/>
+  <path d="M32 7 57 19.500V41L32 28.500z" fill="#8f3d2d"/>
+  <path d="M32 28.500 57 41 32 53.500 7 41z" fill="#d79a5b"/>
+  <path d="M7 41 32 53.500V58L7 45.500z" fill="#8a5a33"/>
+  <path d="M57 41 32 53.500V58l25-12.500z" fill="#6f4627"/>
+  <!-- Windows with light behind them. -->
+  <path d="M12 22.500 19 19v8.500L12 31z" fill="#ffd56b"/>
+  <path d="M45 19 52 22.500V31l-7-3.500z" fill="#ffd56b"/>
+  <!-- The agent and its glow on the floor. -->
+  <ellipse cx="32" cy="42.500" rx="14" ry="7" fill="none" stroke="#ffe2b8" stroke-width="1.800"/>
+  <rect x="21.500" y="18" width="21" height="25" rx="10.500" fill="url(#body)"/>
+  <circle cx="28" cy="28" r="3.600" fill="#fff"/>
+  <circle cx="36.500" cy="28" r="3.600" fill="#fff"/>
+  <circle cx="28.800" cy="28.700" r="1.800" fill="#1a1030"/>
+  <circle cx="37.300" cy="28.700" r="1.800" fill="#1a1030"/>
+  <!-- Its laptop. -->
+  <path d="M24.500 36.500h15a1.500 1.500 0 0 1 1.500 1.500v8H23v-8a1.500 1.500 0 0 1 1.500-1.500z" fill="#2b3350"/>
+  <path d="M21 46h22l1.500 2.500h-25z" fill="#aab4cf"/>
+  <circle cx="32" cy="41.200" r="1.500" fill="#7fe3ff"/>
 </svg>
